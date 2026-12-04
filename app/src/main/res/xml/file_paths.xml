@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- PDF y Word exportados, para compartirlos. -->
+    <cache-path name="export" path="export/" />
+    <!-- Fotos de la pizarra: la cámara escribe acá directamente. -->
+    <files-path name="fotos" path="fotos/" />
+</paths>
