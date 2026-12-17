@@ -90,7 +90,7 @@ fun ReviewScreen(
                                     done++
                                     flipped = false
                                     // "Otra vez": vuelve al final de esta misma sesión.
-                                    if (g == Grade.AGAIN) queue = cards + card
+                                    if (g == Grade.AGAIN) queue = cards + card.review(g)
                                     index++
                                 }
                             }

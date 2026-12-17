@@ -1,6 +1,9 @@
 package com.yachay.app.ai
 
 import android.content.Context
+import android.os.Process
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import com.google.ai.edge.litertlm.ActivationDataType
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
@@ -93,6 +96,18 @@ class LocalLlm(private val context: Context) {
     val state: StateFlow<LocalModelState> = _state.asStateFlow()
 
     private val lock = Mutex()
+
+    /**
+     * Un hilo propio, con menos prioridad que la pantalla: los hilos del motor la heredan y la app
+     * sigue fluida mientras la IA escribe.
+     */
+    private val dispatcher =
+        Executors.newSingleThreadExecutor { task ->
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 5)
+                task.run()
+            }, "yachay-ia")
+        }.asCoroutineDispatcher()
     private var engine: Engine? = null
     private var engineModel: LocalModel? = null
 
@@ -220,7 +235,7 @@ class LocalLlm(private val context: Context) {
         temperature: Double = 0.3,
         onText: (String) -> Unit = {},
     ): String =
-        withContext(Dispatchers.Default) {
+        withContext(dispatcher) {
             lock.withLock {
                 val e = engineFor(model)
                 val config =
@@ -251,7 +266,7 @@ class LocalLlm(private val context: Context) {
                     modelPath = fileOf(m).absolutePath,
                     // Sin decirle cuántos núcleos usar, el motor usa pocos: 4 es lo que más rinde en
                     // celulares (los núcleos grandes) sin trabar el resto del teléfono.
-                    backend = Backend.CPU(threadCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)),
+                    backend = Backend.CPU(threadCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4).let { minOf(it, maxOf(1, Runtime.getRuntime().availableProcessors() - 2)) }),
                     maxNumTokens = m.contextTokens,
                     cacheDir = context.cacheDir.path,
                     // El motor calcula en fp16 por defecto; los procesadores sin fp16 nativo (casi toda

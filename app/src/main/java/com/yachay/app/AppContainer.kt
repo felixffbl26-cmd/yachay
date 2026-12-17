@@ -40,6 +40,11 @@ import com.yachay.app.speech.Transcriber
 import com.yachay.app.ui.theme.AppThemePreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.yachay.app.recording.RecordingController
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -154,24 +159,32 @@ class AppContainer(private val app: Application) {
     }
 
     suspend fun deleteSubject(id: Long) {
-        db.lectures().listBySubject(id).forEach { File(it.audioPath).delete() }
+        db.lectures().listBySubject(id).forEach { deleteFiles(it) }
         db.subjects().delete(id)
     }
 
     suspend fun deleteLecture(lecture: Lecture) {
-        File(lecture.audioPath).delete()
-        lecture.slidesPath?.let { File(it).delete() }
-        db.photos().list(lecture.id).forEach { File(it.path).delete() }
+        deleteFiles(lecture)
         db.lectures().delete(lecture)
+    }
+
+    private suspend fun deleteFiles(lecture: Lecture) {
+        File(lecture.audioPath).delete()
+        lecture.slidesPath?.let {
+            File(it).delete()
+            File(it.removeSuffix(".pdf") + ".txt").delete()
+        }
+        db.photos().list(lecture.id).forEach { File(it.path).delete() }
     }
 
     /**
      * Al abrir la app: una clase que figura "grabando" sin servicio vivo se cortó (batería, cierre
      * forzado). Se arregla su archivo y queda lista para transcribir; no se pierde lo grabado.
      */
-    fun recoverInterrupted() {
+    fun recoverInterrupted(watchAi: Boolean = true) {
+        RecordingController.onStuck = { recoverInterrupted(watchAi = false) }
         scope.launch {
-            if (com.yachay.app.recording.RecordingController.state.value.lectureId == null) {
+            if (RecordingController.state.value.lectureId == null) {
                 db.lectures().listRecording().forEach { lecture ->
                     val duration = repairWav(File(lecture.audioPath))
                     db.lectures().finishRecording(lecture.id, duration, lecture.transcript, TranscriptStatus.PENDING)
@@ -189,22 +202,34 @@ class AppContainer(private val app: Application) {
                 }
             }
         }
+        if (!watchAi) return
         // Cada vez que la IA queda lista (al abrir la app o al terminar de bajarse), las clases que
         // se quedaron sin apuntes se terminan solas.
         scope.launch {
             llm.state.map { it is LocalModelState.Ready }.distinctUntilChanged().collect { ready ->
-                if (ready) catchUp()
+                if (ready) {
+                    // Primero que la app abra y responda; el trabajo pesado, después.
+                    delay(CATCH_UP_DELAY_MS)
+                    catchUp()
+                }
             }
         }
     }
 
     private suspend fun catchUp() {
         for (lecture in db.lectures().listWaitingForAi()) {
+            waitUntilNotRecording()
             when {
                 lecture.transcriptStatus == TranscriptStatus.DONE -> afterTranscript(lecture.id)
                 speechFor(lecture.language).isReady && File(lecture.audioPath).length() > 44 -> transcribe(lecture.id)
             }
         }
+    }
+
+    private val transcription = Mutex()
+
+    private suspend fun waitUntilNotRecording() {
+        RecordingController.state.first { it.lectureId == null }
     }
 
     private fun setJob(id: Long, job: LectureJob?) =
@@ -219,7 +244,8 @@ class AppContainer(private val app: Application) {
             db.lectures().setTranscriptStatus(lectureId, TranscriptStatus.RUNNING)
             var ok = false
             try {
-                val text = Transcriber.transcribeFile(speechFor(lecture.language).load(), File(lecture.audioPath)) { p -> setJob(lectureId, LectureJob.Transcribing(p)) }
+                // De a una: dos transcripciones a la vez dejan el teléfono sin procesador.
+                val text = transcription.withLock { waitUntilNotRecording(); Transcriber.transcribeFile(speechFor(lecture.language).load(), File(lecture.audioPath)) { p -> setJob(lectureId, LectureJob.Transcribing(p)) } }
                 db.lectures().setTranscript(lectureId, text, TranscriptStatus.DONE)
                 ok = text.isNotBlank()
             } catch (e: Exception) {
@@ -281,6 +307,8 @@ class AppContainer(private val app: Application) {
         AiWorkService.begin(app, "Escribiendo apuntes…")
         scope.launch {
             try {
+                // La IA ocupa el procesador: espera a que termine la grabación en curso.
+                waitUntilNotRecording()
                 val lecture = db.lectures().get(lectureId) ?: return@launch
                 val subject = db.subjects().get(lecture.subjectId)?.name ?: ""
                 val markers = db.markers().list(lectureId)
@@ -301,6 +329,7 @@ class AppContainer(private val app: Application) {
                                 partial = md
                                 db.lectures().setNotes(lectureId, md, NotesStatus.RUNNING, null)
                             }
+                            waitUntilNotRecording()
                         },
                     ) { text ->
                         // La pantalla no necesita más de ~4 cuadros por segundo.
@@ -315,7 +344,12 @@ class AppContainer(private val app: Application) {
                     is NotesResult.Incomplete -> db.lectures().setNotes(lectureId, result.markdown, NotesStatus.INCOMPLETE, null)
                     is NotesResult.Failed ->
                         partial?.let { db.lectures().setNotes(lectureId, it, NotesStatus.INCOMPLETE, result.message) }
-                            ?: db.lectures().setNotes(lectureId, lecture.notes, NotesStatus.ERROR, result.message)
+                            ?: run {
+                                // Si ya había apuntes, se quedan como estaban y sólo se avisa.
+                                val keep = lecture.notes.isNotBlank()
+                                db.lectures().setNotes(lectureId, lecture.notes, if (keep) lecture.notesStatus else NotesStatus.ERROR, if (keep) null else result.message)
+                                if (keep) notify(result.message)
+                            }
                 }
                 // Los avisos del profe pasan solos a la lista de pendientes; el mapa y las tarjetas
                 // también se arman solos.
@@ -467,14 +501,20 @@ class AppContainer(private val app: Application) {
                 val lectures = db.lectures().listByIds(lectureIds)
                 val sources = lectures.map { ChatSource(it.title, formatDate(it.createdAt), studyText(it), it.id, it.transcript) }
                 var last = 0L
+                var pending: Job? = null
                 val r =
                     study.examGuide(subject, sources) { text ->
                         val now = System.currentTimeMillis()
                         if (now - last > 700) {
                             last = now
-                            scope.launch { db.guides().set(id, text, NotesStatus.RUNNING, null) }
+                            val previous = pending
+                            pending = scope.launch {
+                                previous?.join()
+                                db.guides().set(id, text, NotesStatus.RUNNING, null)
+                            }
                         }
                     }
+                pending?.join()
                 db.guides().set(id, r.text, if (r.truncated) NotesStatus.INCOMPLETE else NotesStatus.DONE, null)
             } catch (e: Exception) {
                 db.guides().set(id, "", NotesStatus.ERROR, Ai.describe(e))
@@ -492,6 +532,7 @@ class AppContainer(private val app: Application) {
             .map { ChatSource(it.title, formatDate(it.createdAt), it.notes, it.id, it.transcript) }
 
     companion object {
+        private const val CATCH_UP_DELAY_MS = 6_000L
         private const val MAX_PDF_BYTES = 20L * 1024 * 1024
     }
 }

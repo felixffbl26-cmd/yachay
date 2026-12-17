@@ -2,6 +2,8 @@ package com.yachay.app.recording
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.yachay.app.container
 import com.yachay.app.data.Lecture
@@ -89,9 +91,23 @@ object RecordingController {
     }
 
     fun stop() {
+        val id = _state.value.lectureId ?: return
         stopRequested = true
         _state.update { it.copy(stopping = true) }
+        // Red de seguridad: pase lo que pase con el servicio, la pantalla se libera. El audio ya
+        // está en el archivo y [AppContainer.recoverInterrupted] cierra la clase.
+        watchdog.postDelayed({
+            if (_state.value.lectureId == id) {
+                finish(id)
+                onStuck?.invoke()
+            }
+        }, STOP_TIMEOUT_MS)
     }
+
+    private val watchdog by lazy { Handler(Looper.getMainLooper()) }
+    private const val STOP_TIMEOUT_MS = 10_000L
+
+    @Volatile var onStuck: (() -> Unit)? = null
 
     /** Una foto de la pizarra tomada ahora: queda en este minuto de la clase y la IA la lee. */
     fun addPhoto(

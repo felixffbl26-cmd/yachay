@@ -65,7 +65,7 @@ class NotesGenerator(private val llm: LocalLlm) {
                 if (clean.isNotBlank()) written += clean
                 onPartDone(i + 1, parts.size, written.joinToString("\n\n"))
                 // Si la parte llegó al tope de palabras, quedó cortada.
-                if (text.length > PART_TOKENS * 3) truncated = true
+                if (text.length > PART_TOKENS * 4) truncated = true
             }
             if (written.isEmpty()) return NotesResult.Failed("La IA no pudo escribir apuntes de esta clase. Vuelve a intentar.")
             val body = written.joinToString("\n\n")

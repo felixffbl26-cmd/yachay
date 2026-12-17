@@ -51,7 +51,7 @@ class RecordingService : Service() {
             return START_NOT_STICKY
         }
         val lectureId = intent?.getLongExtra(EXTRA_LECTURE, -1L) ?: -1L
-        if (lectureId < 0 || worker != null) return START_NOT_STICKY
+        if (lectureId < 0 || worker?.isAlive == true) return START_NOT_STICKY
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         wakeLock =
             (getSystemService(POWER_SERVICE) as PowerManager)
@@ -128,11 +128,14 @@ class RecordingService : Service() {
         val buffer = ByteArray(CHUNK_BYTES)
         var lastSave = 0L
         while (!RecordingController.stopRequested) {
-            val n = recorder.read(buffer, 0, buffer.size)
+            // Sin bloquear: si el micrófono no entrega audio (emuladores, otra app usándolo),
+            // una lectura bloqueante no volvería nunca y "Terminar" no haría nada.
+            val n = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
             // Un número negativo es un error del micrófono (otra app lo tomó, se desconectó...).
             if (n < 0) error("Error del micrófono: $n")
             if (n == 0 || RecordingController.pauseRequested) {
-                RecordingController.update { it.copy(level = 0f) }
+                if (RecordingController.pauseRequested) RecordingController.update { it.copy(level = 0f) }
+                Thread.sleep(IDLE_MS)
                 continue
             }
             wav.write(buffer, n)
@@ -210,23 +213,22 @@ class RecordingService : Service() {
         private const val NOTIFICATION_ID = 7
         private const val CHUNK_BYTES = BYTES_PER_SECOND / 10
         private const val SAVE_EVERY_MS = 30_000L
+        private const val IDLE_MS = 20L
         private const val MAX_RECORDING_MS = 6 * 60 * 60 * 1000L
     }
 }
 
 /**
  * La transcripción en vivo, en su propio hilo, alimentada por una cola.
+ *
+ * El modelo de voz se carga dentro de ese hilo: así el micrófono empieza a grabar al instante.
+ * Al terminar **no se espera** a que se ponga al día: si va atrasada, se abandona y la clase se
+ * transcribe después desde el archivo, mientras la pantalla ya quedó libre.
  */
 private class LiveTranscription(speech: com.yachay.app.speech.SpeechModelManager?) {
     private val queue = LinkedBlockingQueue<ByteArray>()
-    private val transcriber: Transcriber? =
-        try {
-            speech?.load()?.let { Transcriber(it) }
-        } catch (_: Exception) {
-            null
-        }
 
-    @Volatile var active = transcriber != null
+    @Volatile var active = speech != null
         private set
 
     @Volatile var recentText = ""
@@ -238,10 +240,14 @@ private class LiveTranscription(speech: com.yachay.app.speech.SpeechModelManager
     @Volatile var textSoFar = ""
         private set
 
+    @Volatile private var finalText: String? = null
+
     private val thread =
-        transcriber?.let { t ->
+        speech?.let { manager ->
             Thread({
+                var t: Transcriber? = null
                 try {
+                    t = Transcriber(manager.load())
                     while (true) {
                         val chunk = queue.take()
                         if (chunk.isEmpty()) break
@@ -252,8 +258,11 @@ private class LiveTranscription(speech: com.yachay.app.speech.SpeechModelManager
                         }
                         partial = t.partial
                     }
+                    if (active) finalText = t.finish()
                 } catch (_: Exception) {
                     active = false
+                } finally {
+                    t?.close()
                 }
             }, "yachay-transcripcion").apply { start() }
         }
@@ -269,19 +278,24 @@ private class LiveTranscription(speech: com.yachay.app.speech.SpeechModelManager
         queue.put(chunk)
     }
 
-    /** @return el texto y si la transcripción quedó completa. */
+    /** @return el texto y si la transcripción quedó completa. Tarda como mucho [FINISH_WAIT_MS]. */
     fun finish(): Pair<String, Boolean> {
-        val t = transcriber ?: return "" to false
+        val worker = thread ?: return "" to false
+        if (queue.size > MAX_FINISH_CHUNKS) {
+            active = false
+            queue.clear()
+        }
         queue.put(ByteArray(0))
-        thread?.join()
-        val complete = active
-        val text = if (complete) t.finish() else textSoFar
-        t.close()
-        return text to complete
+        worker.join(FINISH_WAIT_MS)
+        val done = finalText
+        active = false
+        return if (done != null) done to true else textSoFar to false
     }
 
     companion object {
         private const val RECENT_LINES = 6
         private const val MAX_BACKLOG_CHUNKS = 3 * 60 * 10
+        private const val MAX_FINISH_CHUNKS = 50
+        private const val FINISH_WAIT_MS = 4_000L
     }
 }

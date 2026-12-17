@@ -272,7 +272,7 @@ private fun StudyTools(
             Modifier.weight(1f),
             busy = "cards-${lecture.id}" in busy,
         ) { if (cards > 0) nav.review(lecture.id) else container.makeFlashcards(lecture.id) }
-        ToolTile(Icons.Filled.Quiz, Color(0xFF34C759), "Cuestionario", "8 preguntas de práctica", Modifier.weight(1f)) { nav.quiz(lecture.id) }
+        ToolTile(Icons.Filled.Quiz, Color(0xFF34C759), "Cuestionario", "Preguntas de práctica", Modifier.weight(1f)) { nav.quiz(lecture.id) }
     }
     TileRow {
         ToolTile(Icons.Filled.AccountTree, Color(0xFF5856D6), "Mapa conceptual", "Los temas y cómo se conectan", Modifier.weight(1f)) { nav.map(lecture.id) }
@@ -301,7 +301,7 @@ private fun SlidesRow(lecture: Lecture) {
     val container = LocalContext.current.container
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) container.attachSlides(lecture.id, uri) }
-    IosGroup(header = "Diapositivas del profe", footer = "Con el PDF, los apuntes siguen sus diapositivas y cada explicación queda junto a la suya.", dividerInset = ROW_TEXT_INSET) {
+    IosGroup(header = "Diapositivas del profe", footer = "El resumen toma en cuenta el PDF y los apuntes listan sus diapositivas al final.", dividerInset = ROW_TEXT_INSET) {
         if (lecture.slidesPath != null) {
             IosRow("PDF adjuntado", "Vuelve a generar los apuntes para usarlo", leading = { IosIconBadge(Icons.Filled.PictureAsPdf, Color(0xFFFF3B30)) })
             IosActionRow("Quitar PDF", destructive = true, onClick = { scope.launch { container.detachSlides(lecture) } })

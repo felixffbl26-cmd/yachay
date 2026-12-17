@@ -64,7 +64,7 @@ interface LectureDao {
     suspend fun listInterruptedWork(): List<Lecture>
 
     /** Clases ya grabadas a las que todavía les falta la transcripción o los apuntes. */
-    @Query("SELECT * FROM lectures WHERE recording = 0 AND notesStatus IN ('NONE', 'ERROR') AND transcriptStatus IN ('DONE', 'PENDING') ORDER BY createdAt")
+    @Query("SELECT * FROM lectures WHERE recording = 0 AND notesStatus = 'NONE' AND transcriptStatus IN ('DONE', 'PENDING') ORDER BY createdAt")
     suspend fun listWaitingForAi(): List<Lecture>
 
     @Insert
