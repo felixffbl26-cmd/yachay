@@ -2,6 +2,8 @@ package com.yachay.app.ui
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -106,7 +108,8 @@ fun YachayNavHost() {
     }
     LaunchedEffect(Unit) { container.messages.collect { toasts.showSnackbar(it) } }
 
-    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
             composable(Routes.HOME) {
                 HomeScreen(
@@ -186,6 +189,9 @@ fun YachayNavHost() {
             }
             composable(Routes.MAP, arguments = idArg) { entry -> ConceptMapScreen(entry.arguments!!.getLong("id"), onBack = { nav.popBackStack() }) }
         }
+        Box(Modifier.align(Alignment.BottomCenter)) { GlassToastHost(toasts) }
+        }
+        // La barra va debajo del contenido, no encima: nunca tapa el final de una pantalla.
         val dockRoute =
             when (route) {
                 Routes.HOME -> DockDestination.SUBJECTS.id
@@ -212,10 +218,8 @@ fun YachayNavHost() {
                             else -> nav.goTo(Routes.SETTINGS)
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
         }
-        Box(Modifier.align(Alignment.BottomCenter)) { GlassToastHost(toasts, aboveDock = dockRoute != null) }
     }
 }
 

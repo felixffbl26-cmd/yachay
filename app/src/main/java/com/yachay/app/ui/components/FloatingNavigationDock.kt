@@ -112,4 +112,4 @@ private fun DockBadge(
 private const val MAX_BADGE_COUNT = 9
 
 /** Cuánto hay que subir el contenido para que el final de una lista no quede debajo del dock. */
-val DOCK_CLEARANCE_PORTRAIT = 72.dp
+val DOCK_CLEARANCE_PORTRAIT = 0.dp

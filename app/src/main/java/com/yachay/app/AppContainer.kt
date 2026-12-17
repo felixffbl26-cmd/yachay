@@ -180,15 +180,10 @@ class AppContainer(private val app: Application) {
      * Al abrir la app: una clase que figura "grabando" sin servicio vivo se cortó (batería, cierre
      * forzado). Se arregla su archivo y queda lista para transcribir; no se pierde lo grabado.
      */
-    fun recoverInterrupted(watchAi: Boolean = true) {
-        RecordingController.onStuck = { recoverInterrupted(watchAi = false) }
+    fun recoverInterrupted() {
+        RecordingController.onStuck = { scope.launch { closeDeadRecordings() } }
         scope.launch {
-            if (RecordingController.state.value.lectureId == null) {
-                db.lectures().listRecording().forEach { lecture ->
-                    val duration = repairWav(File(lecture.audioPath))
-                    db.lectures().finishRecording(lecture.id, duration, lecture.transcript, TranscriptStatus.PENDING)
-                }
-            }
+            closeDeadRecordings()
             db.guides().failInterrupted()
             db.lectures().listInterruptedWork().forEach { lecture ->
                 if (lecture.transcriptStatus == TranscriptStatus.RUNNING) {
@@ -201,7 +196,6 @@ class AppContainer(private val app: Application) {
                 }
             }
         }
-        if (!watchAi) return
         // Cada vez que la IA queda lista (al abrir la app o al terminar de bajarse), las clases que
         // se quedaron sin apuntes se terminan solas.
         scope.launch {
@@ -212,6 +206,14 @@ class AppContainer(private val app: Application) {
                     catchUp()
                 }
             }
+        }
+    }
+
+    private suspend fun closeDeadRecordings() {
+        if (RecordingController.state.value.lectureId != null) return
+        db.lectures().listRecording().forEach { lecture ->
+            val duration = repairWav(File(lecture.audioPath))
+            db.lectures().finishRecording(lecture.id, duration, lecture.transcript, TranscriptStatus.PENDING)
         }
     }
 
@@ -488,11 +490,11 @@ class AppContainer(private val app: Application) {
         val id = db.guides().insert(StudyGuide(subjectId = subjectId, title = "Guía de examen · $subject"))
         AiWorkService.begin(app, "Armando la guía de examen…")
         scope.launch {
+            var pending: Job? = null
             try {
                 val lectures = db.lectures().listByIds(lectureIds)
                 val sources = lectures.map { ChatSource(it.title, formatDate(it.createdAt), studyText(it), it.id, it.transcript) }
                 var last = 0L
-                var pending: Job? = null
                 val r =
                     study.examGuide(subject, sources) { text ->
                         val now = System.currentTimeMillis()
@@ -508,6 +510,7 @@ class AppContainer(private val app: Application) {
                 pending?.join()
                 db.guides().set(id, r.text, if (r.truncated) NotesStatus.INCOMPLETE else NotesStatus.DONE, null)
             } catch (e: Exception) {
+                pending?.join()
                 db.guides().set(id, "", NotesStatus.ERROR, Ai.describe(e))
             } finally {
                 AiWorkService.end()

@@ -136,6 +136,7 @@ object RecordingController {
     internal fun update(transform: (RecordingState) -> RecordingState) = _state.update(transform)
 
     internal fun finish(lectureId: Long) {
+        if (_state.value.lectureId != lectureId) return
         _state.value = RecordingState()
         _finished.tryEmit(lectureId)
     }
