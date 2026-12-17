@@ -178,7 +178,7 @@ class StudyTest {
             )
         assertEquals(2, map.children.size)
         assertEquals("Definición", map.children[0].children[0].title)
-        assertEquals("sirve para controlar", map.children[0].children[0].children[0].title)
+        assertEquals("Definición: vuelve al inicio", map.children[0].children[0].children[0].title)
 
         val hits =
             StudyText.retrieve(

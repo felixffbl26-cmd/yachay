@@ -51,7 +51,7 @@ import com.yachay.app.ui.components.MarkdownText
 import com.yachay.app.ui.components.PanelBack
 import com.yachay.app.ui.components.iosPalette
 import com.yachay.app.ui.components.iosTextFieldColors
-import com.yachay.app.ui.components.liquidGlass
+import com.yachay.app.ui.components.panel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -141,7 +141,7 @@ fun ChatScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             t.cited.take(3).forEach { s ->
                                 Text(
-                                    "📖 ${s.title}",
+                                    s.title,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary,
@@ -155,7 +155,7 @@ fun ChatScreen(
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).liquidGlass(RoundedCornerShape(30.dp)).padding(6.dp),
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp).panel(RoundedCornerShape(30.dp)).padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextField(

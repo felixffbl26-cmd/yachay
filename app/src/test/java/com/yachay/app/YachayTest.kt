@@ -69,9 +69,9 @@ class YachayTest {
         assertTrue(md.startsWith("## Resumen\nClase de poligonales."))
         assertTrue(md.contains("## Conceptos clave\n- **poligonal cerrada**"))
         assertTrue(md.contains("## Fórmulas\n- \$180(n-2)\$"))
-        assertTrue(md.contains("📝 Ojo esto entra en el examen del viernes — **el viernes** [02:10]"))
+        assertTrue(md.contains("Examen: Ojo esto entra en el examen del viernes — **el viernes** [02:10]"))
         assertTrue(md.contains("traigan su wincha"))
-        assertTrue(md.contains("**[01:01] ❓ No entendí**"))
+        assertTrue(md.contains("**[01:01] No entendí**"))
         assertTrue(md.contains("  - Es la diferencia"))
         assertTrue(md.contains("## Preguntas de repaso"))
     }

@@ -1,6 +1,7 @@
 package com.yachay.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ fun IosGroup(
                     .fillMaxWidth()
                     .clip(GROUP_SHAPE)
                     .background(if (LocalGlassPanelContent.current) contentGlass().fill else palette.groupFill)
+                    .border(1.dp, palette.separator, GROUP_SHAPE)
                     .drawWithContent {
                         drawContent()
                         val inset = dividerInset.toPx()
@@ -108,10 +110,11 @@ private class FloatArrayHolder {
 @Composable
 fun IosSectionHeader(text: String) {
     Text(
-        text.uppercase(),
-        fontSize = 13.sp,
-        color = iosPalette().secondaryLabel,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+        text,
+        fontSize = 15.sp,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 8.dp),
     )
 }
 
@@ -188,23 +191,15 @@ fun IosActionRow(
     }
 }
 
-/**
- * El ícono de fila de Ajustes de iOS: un glifo blanco sobre un cuadrado redondeado de color.
- */
+/** El ícono de una fila: un trazo en tinta, sin cuadro de color. [color] sólo marca lo que urge. */
 @Composable
 fun IosIconBadge(
     icon: ImageVector,
     color: Color,
 ) {
-    Box(
-        modifier =
-            Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(color),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+    Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        val tint = if (color == Color(0xFFFF3B30)) iosPalette().red else iosPalette().blue
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -236,7 +231,7 @@ fun IosCheckmark(selected: Boolean) {
 }
 
 /** iOS 27 redondea mucho más los grupos que las versiones anteriores. */
-private val GROUP_SHAPE = RoundedCornerShape(24.dp)
+private val GROUP_SHAPE = RoundedCornerShape(10.dp)
 
 /** Un píxel y medio en el S24: la línea de separación de iOS. */
 private const val HAIRLINE_PX = 1.5f

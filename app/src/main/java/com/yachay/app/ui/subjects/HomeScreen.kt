@@ -68,6 +68,8 @@ import com.yachay.app.ui.components.formatDuration
 import com.yachay.app.ui.components.iosPalette
 import com.yachay.app.ui.components.lectureCountLabel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.yachay.app.ai.LocalModelState
 import com.yachay.app.update.UpdateState
 import com.yachay.app.ui.profile.ProfileAvatar
@@ -92,7 +94,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val subjects by container.db.subjects().observeSummaries().collectAsState(initial = null)
     val recent by container.db.lectures().observeRecent(5).collectAsState(initial = emptyList())
-    val recording by RecordingController.state.collectAsState()
+    val recording by remember { RecordingController.state.map { it.lectureId != null }.distinctUntilChanged() }.collectAsState(initial = false)
     val speech by container.speech.state.collectAsState()
     val ai by container.llm.state.collectAsState()
     var creating by remember { mutableStateOf(false) }
@@ -114,7 +116,7 @@ fun HomeScreen(
                     .padding(bottom = DOCK_CLEARANCE_PORTRAIT + 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (recording.lectureId != null) RecordingBanner(recording.subjectName, recording.elapsedMs, onOpenRecord)
+            if (recording) RecordingBanner(onOpenRecord)
             Greeting()
             UpdateBanner()
             SetupHints(speech, ai, onOpenSettings)
@@ -181,18 +183,15 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RecordingBanner(
-    subject: String,
-    elapsedMs: Long,
-    onClick: () -> Unit,
-) {
+private fun RecordingBanner(onClick: () -> Unit) {
+    val state by RecordingController.state.collectAsState()
     SoftCard(tint = iosPalette().red, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).background(Color(0xFFFF453A), CircleShape))
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Grabando · ${formatClock(elapsedMs)}", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
-                Text(subject, fontSize = 13.sp, color = iosPalette().secondaryLabel)
+                Text("Grabando · ${formatClock(state.elapsedMs)}", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(state.subjectName, fontSize = 13.sp, color = iosPalette().secondaryLabel)
             }
             IosChevron()
         }

@@ -82,7 +82,7 @@ fun GlassSheet(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 40.dp)
-                    .liquidGlass(RoundedCornerShape(34.dp), tint = MaterialTheme.colorScheme.surface)
+                    .panel(RoundedCornerShape(14.dp))
                     .padding(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -97,9 +97,7 @@ fun GlassSheet(
     }
 }
 
-/**
- * Un mosaico de herramienta: ícono en su color, título y una línea. Van de a dos por fila.
- */
+/** Una herramienta de estudio: ícono en tinta, título y una línea. Van de a dos por fila. */
 @Composable
 fun ToolTile(
     icon: ImageVector,
@@ -113,22 +111,21 @@ fun ToolTile(
     Column(
         modifier =
             modifier
-                .heightIn(min = 108.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(iosPalette().groupFill)
+                .heightIn(min = 100.dp)
+                .panel(RoundedCornerShape(10.dp))
                 .clickable(enabled = !busy, onClick = onClick)
                 .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.CenterStart) {
             if (busy) {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             } else {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
             }
         }
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text(subtitle, fontSize = 12.sp, lineHeight = 15.sp, color = iosPalette().secondaryLabel)
+        Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, color = iosPalette().secondaryLabel)
     }
 }
 
@@ -156,7 +153,7 @@ fun BigStat(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.clip(RoundedCornerShape(22.dp)).background(iosPalette().groupFill).padding(14.dp),
+        modifier = modifier.clip(RoundedCornerShape(10.dp)).background(iosPalette().groupFill).padding(14.dp),
     ) {
         Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = color)
         Text(label, fontSize = 13.sp, color = iosPalette().secondaryLabel, textAlign = TextAlign.Start)

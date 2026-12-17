@@ -195,13 +195,14 @@ fun TaskRow(
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
-                "${task.kind.emoji} ${task.text}",
+                task.text,
                 fontSize = 16.sp,
                 color = if (task.done) iosPalette().secondaryLabel else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (task.done) TextDecoration.LineThrough else null,
             )
             val detail =
                 listOfNotNull(
+                    task.kind.label,
                     subjectName,
                     task.due.takeIf { it.isNotBlank() }?.let { "para $it" },
                     task.positionMs.takeIf { it > 0 }?.let { "min. ${formatClock(it)}" },

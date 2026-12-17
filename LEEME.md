@@ -1,6 +1,6 @@
 # Yachay — graba tus clases y te arma los apuntes
 
-App Android (Kotlin + Jetpack Compose) con diseño estilo iOS 27 (Liquid Glass), tema automático,
+App Android (Kotlin + Jetpack Compose) con diseño de cuaderno, tema automático,
 claro u oscuro. **Se instala y se usa**: no necesita cuentas, claves ni pagar nada.
 
 ## Qué hace
@@ -23,7 +23,7 @@ Corre dentro del teléfono con **LiteRT-LM** de Google (`com.google.ai.edge.lite
 
 La IA del teléfono tiene memoria corta (8 mil tokens) y es lenta comparada con una IA en la nube,
 así que:
-- Los apuntes se escriben **por partes** (tramos de ~10 mil caracteres) y se juntan.
+- Los apuntes se escriben **por partes** (tramos de ~7 mil caracteres) y se juntan.
 - Lo que no necesita IA se saca directo del texto, al instante: avisos de examen y tareas, fórmulas,
   conceptos en negrita, mapa conceptual (desde los subtítulos) y lo que se dijo en cada marca.
 - El chat busca primero los pedazos de las clases que tienen que ver con la pregunta.
@@ -61,4 +61,4 @@ gradlew testDebugUnitTest
   (`StudyAi`) y lo que se saca sin IA (`StudyText`).
 - `profile/` perfil del usuario. `update/` actualizaciones desde GitHub.
 - `audio/`, `speech/`, `recording/` grabación y transcripción. `data/` Room (v2).
-- `ui/` pantallas; `ui/components` vidrio (Haze), listas y controles estilo iOS.
+- `ui/` pantallas; `ui/components` listas y controles planos.

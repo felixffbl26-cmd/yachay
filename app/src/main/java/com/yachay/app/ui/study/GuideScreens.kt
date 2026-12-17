@@ -1,12 +1,11 @@
 package com.yachay.app.ui.study
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,7 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yachay.app.ai.ConceptNode
-import com.yachay.app.ai.parseConceptMap
+import com.yachay.app.ai.StudyText
+import com.yachay.app.ui.components.IosLargeTopBar
 import com.yachay.app.container
 import com.yachay.app.data.NotesStatus
 import com.yachay.app.text.Exporter
@@ -62,7 +62,7 @@ import com.yachay.app.ui.components.SoftCard
 import com.yachay.app.ui.components.StateView
 import com.yachay.app.ui.components.formatDate
 import com.yachay.app.ui.components.iosPalette
-import com.yachay.app.ui.components.liquidGlass
+import com.yachay.app.ui.components.panel
 import kotlinx.coroutines.launch
 
 /** Elegir qué clases entran en la guía de examen. */
@@ -145,10 +145,7 @@ fun GuideScreen(
     }
 }
 
-private val BRANCH_COLORS = listOf(Color(0xFF007AFF), Color(0xFFFF9500), Color(0xFF34C759), Color(0xFFAF52DE), Color(0xFFFF2D55), Color(0xFF30B0C7))
-
-/** El mapa conceptual de una clase: el tema al centro arriba y sus ramas, cada una de un color. */
-@OptIn(ExperimentalLayoutApi::class)
+/** El mapa conceptual de una clase. Se arma al instante desde los apuntes, sin IA. */
 @Composable
 fun ConceptMapScreen(
     lectureId: Long,
@@ -156,80 +153,21 @@ fun ConceptMapScreen(
 ) {
     val container = LocalContext.current.container
     val lecture by container.db.lectures().observe(lectureId).collectAsState(initial = null)
-    val busy by container.busy.collectAsState()
     var detail by remember { mutableStateOf<ConceptNode?>(null) }
     val l = lecture ?: return
-    val map = remember(l.conceptMap) { runCatching { parseConceptMap(l.conceptMap) }.getOrNull() }
-    val working = "map-$lectureId" in busy
-    IosScreen(
-        title = "Mapa conceptual",
-        back = PanelBack("Atrás", onBack),
-        actions = if (map != null) {
-            { IconButton(onClick = { container.makeConceptMap(lectureId) }, enabled = !working) { Icon(Icons.Filled.Refresh, contentDescription = "Rehacer el mapa") } }
+    val map = remember(l.title, l.notes) { StudyText.conceptMap(l.title, l.notes) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        IosLargeTopBar(title = "Mapa conceptual", back = PanelBack("Atrás", onBack))
+        if (map.children.isEmpty()) {
+            StateView(message = "El mapa sale de los apuntes. Genera primero los apuntes de esta clase.")
         } else {
-            null
-        },
-    ) {
-        when {
-            working ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp)) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Hint("Dibujando el mapa de la clase…")
-                }
-            map == null -> {
-                StateView(
-                    title = "Mapa conceptual",
-                    icon = Icons.Filled.AccountTree,
-                    message = "La IA ordena los temas de la clase en un mapa: el tema central, sus ramas y cómo se conectan.",
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-                IosButton(onClick = { container.makeConceptMap(lectureId) }, style = IosButtonStyle.FILLED, enabled = l.notes.isNotBlank() || l.transcript.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text("Crear el mapa")
-                }
-            }
-            else -> {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        map.title,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.liquidGlass(RoundedCornerShape(26.dp), tint = MaterialTheme.colorScheme.surface).padding(horizontal = 22.dp, vertical = 14.dp),
-                    )
-                }
-                map.children.forEachIndexed { i, branch ->
-                    val color = BRANCH_COLORS[i % BRANCH_COLORS.size]
-                    Row {
-                        // La línea que une la rama con el tema central.
-                        Box(Modifier.padding(start = 14.dp, end = 10.dp).width(3.dp).height(20.dp).clip(CircleShape).background(color))
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(color.copy(alpha = 0.13f)).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(branch.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = color)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            branch.children.forEach { leaf ->
-                                Column(
-                                    Modifier.clip(RoundedCornerShape(16.dp)).background(iosPalette().groupFill).then(
-                                        if (leaf.children.isNotEmpty()) Modifier.clickable { detail = leaf } else Modifier,
-                                    ).padding(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Text(leaf.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                    leaf.children.take(3).forEach { Text("· ${it.title}", fontSize = 12.sp, color = iosPalette().secondaryLabel) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Hint("Arrastra para moverte, acerca con dos dedos y toca un concepto para leerlo.")
+            MindMap(map, onOpen = { if (it.children.isNotEmpty()) detail = it }, modifier = Modifier.weight(1f))
         }
     }
     detail?.let { node ->
         GlassSheet(title = node.title, onDismiss = { detail = null }) {
-            node.children.forEach { Text("• ${it.title}", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface) }
+            node.children.forEach { Text(it.title, fontSize = 16.sp, lineHeight = 23.sp, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
 }

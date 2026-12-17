@@ -99,8 +99,9 @@ object StudyText {
         }.distinctBy { fold(it.first) }.take(15)
 
     /**
-     * El mapa conceptual sale de la forma de los apuntes: el título de la clase al centro, cada
-     * subtítulo (###) es una rama y sus viñetas son las hojas.
+     * El mapa conceptual sale de la forma de los apuntes: la clase es el tema, cada subtítulo (###)
+     * una rama y los conceptos de sus viñetas, las hojas. Cada hoja guarda la frase completa como
+     * hija, para leerla al tocarla.
      */
     fun conceptMap(
         title: String,
@@ -108,17 +109,14 @@ object StudyText {
     ): ConceptNode {
         val branches = ArrayList<ConceptNode>()
         var current: String? = null
-        var leaves = ArrayList<ConceptNode>()
-        var lastLeaf: Pair<String, ArrayList<ConceptNode>>? = null
-
-        fun closeLeaf() {
-            lastLeaf?.let { (t, kids) -> leaves += ConceptNode(t, kids.take(4)) }
-            lastLeaf = null
-        }
+        var leaves = ArrayList<Pair<ConceptNode, Boolean>>()
 
         fun closeBranch() {
-            closeLeaf()
-            current?.let { if (leaves.isNotEmpty()) branches += ConceptNode(it, leaves.take(6)) }
+            current?.let { name ->
+                // Primero los conceptos marcados en negrita; el resto completa hasta cinco.
+                val chosen = leaves.sortedByDescending { it.second }.take(5).map { it.first }.distinctBy { fold(it.title) }
+                if (chosen.isNotEmpty()) branches += ConceptNode(name, chosen)
+            }
             leaves = ArrayList()
         }
         var inApuntes = !markdown.contains("## Apuntes")
@@ -133,24 +131,28 @@ object StudyText {
             if (!inApuntes) continue
             if (line.startsWith("### ")) {
                 closeBranch()
-                current = short(line.removePrefix("### "), 6)
+                current = short(line.removePrefix("### "), 8)
                 continue
             }
-            val bullet = Regex("""^(\s*)[-*•]\s+(.*)$""").find(line) ?: Regex("""^(\s*)\d+[.)]\s+(.*)$""").find(line) ?: continue
-            if (current == null) current = short(title, 6)
-            val depth = bullet.groupValues[1].length
-            val text = short(bullet.groupValues[2], 7)
-            if (text.isEmpty()) continue
-            if (depth == 0) {
-                closeLeaf()
-                lastLeaf = text to ArrayList()
-            } else {
-                lastLeaf?.second?.add(ConceptNode(text, emptyList())) ?: run { lastLeaf = text to ArrayList() }
-            }
+            val bullet = Regex("""^\s*(?:[-*•]|\d+[.)])\s+(.*)$""").find(line) ?: continue
+            val full = plain(bullet.groupValues[1])
+            if (full.isEmpty()) continue
+            if (current == null) current = short(title, 8)
+            val bold = BOLD.find(bullet.groupValues[1])?.groupValues?.get(1)?.trim()?.trimEnd(':')
+            val label = if (bold != null) short(bold, 8) else short(full.substringBefore(". ").substringBefore(", "), 9)
+            if (label.isEmpty()) continue
+            leaves += ConceptNode(label.replaceFirstChar { it.uppercase() }, listOf(ConceptNode(full, emptyList()))) to (bold != null)
         }
         closeBranch()
-        return ConceptNode(short(title, 8), branches.take(7))
+        return ConceptNode(short(title, 10), branches.take(7))
     }
+
+    /** Una viñeta sin Markdown, minutos ni signos de fórmula. */
+    private fun plain(text: String): String =
+        com.yachay.app.text.Latex.replaceInText(text)
+            .replace(Regex("""\[\d{1,2}:\d{2}(?::\d{2})?]"""), "")
+            .replace("**", "")
+            .trim()
 
     /** Un texto de apuntes acortado a [words] palabras, sin Markdown ni fórmulas largas. */
     fun short(

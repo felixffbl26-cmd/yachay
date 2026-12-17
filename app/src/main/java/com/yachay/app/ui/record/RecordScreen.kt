@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,10 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.QuestionMark
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.yachay.app.ui.components.IosSegmented
-import com.yachay.app.ui.components.liquidGlass
+import com.yachay.app.ui.components.panel
 import com.yachay.app.container
 import com.yachay.app.data.MarkerKind
 import com.yachay.app.recording.RecordingController
@@ -355,7 +360,7 @@ private fun PhotoButton(count: Int) {
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
-                .liquidGlass(RoundedCornerShape(50))
+                .panel(RoundedCornerShape(50))
                 .clickable {
                     val file = container.newPhotoFile()
                     pending = file
@@ -394,7 +399,7 @@ private fun MarkerButton(
     onClick: () -> Unit,
 ) {
     var flash by remember { mutableStateOf(false) }
-    val alpha by animateFloatAsState(if (flash) 0.45f else 0.15f, label = "marca")
+    val alpha by animateFloatAsState(if (flash) 0.30f else 0.06f, label = "marca")
     LaunchedEffect(flash) {
         if (flash) {
             kotlinx.coroutines.delay(350)
@@ -405,15 +410,16 @@ private fun MarkerButton(
         modifier =
             modifier
                 .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.secondary.copy(alpha = alpha))
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
                 .clickable {
                     flash = true
                     onClick()
                 }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(kind.emoji, fontSize = 20.sp)
+        androidx.compose.material3.Icon(kind.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(kind.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     }
@@ -434,7 +440,7 @@ fun BigButton(
         modifier =
             modifier
                 .height(64.dp)
-                .then(if (color.alpha < 1f) Modifier.liquidGlass(RoundedCornerShape(32.dp)) else Modifier.liquidGlass(RoundedCornerShape(32.dp), tint = color))
+                .then(if (color.alpha < 1f) Modifier.panel(RoundedCornerShape(32.dp)) else Modifier.panel(RoundedCornerShape(32.dp), tint = color))
                 .clickable(enabled = enabled, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -450,3 +456,11 @@ fun BigButton(
         Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = textColor)
     }
 }
+
+private fun MarkerKind.icon() =
+    when (this) {
+        MarkerKind.IMPORTANT -> Icons.Filled.Star
+        MarkerKind.DOUBT -> Icons.Filled.QuestionMark
+        MarkerKind.EXAM -> Icons.Filled.School
+        MarkerKind.TASK -> Icons.Filled.Event
+    }

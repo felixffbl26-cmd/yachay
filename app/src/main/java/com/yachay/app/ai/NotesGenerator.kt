@@ -232,8 +232,7 @@ object NotesPrompt {
                 append("No se mencionaron.\n\n")
             } else {
                 notices.forEach { n ->
-                    val icon = when (n.kind) { TaskKind.EXAM -> "📝"; TaskKind.TASK -> "📌"; TaskKind.NOTICE -> "📣" }
-                    append("- ").append(icon).append(' ').append(n.line.text.trim().replaceFirstChar { it.uppercase() })
+                    append("- ").append(n.kind.label).append(": ").append(n.line.text.trim().replaceFirstChar { it.uppercase() })
                     if (n.due.isNotBlank()) append(" — **").append(n.due).append("**")
                     append(" [").append(formatClock(n.line.positionMs)).append("]\n")
                 }
@@ -243,7 +242,7 @@ object NotesPrompt {
             if (markers.isNotEmpty()) {
                 append("## Tus marcas\n")
                 markers.sortedBy { it.positionMs }.forEach { m ->
-                    append("- **[").append(formatClock(m.positionMs)).append("] ").append(m.kind.emoji).append(' ').append(m.kind.label).append("**")
+                    append("- **[").append(formatClock(m.positionMs)).append("] ").append(m.kind.label).append("**")
                     val said = StudyText.around(transcript, m.positionMs, 25_000).take(220)
                     if (said.isNotBlank()) append(": «").append(said.trim()).append("…»")
                     append('\n')

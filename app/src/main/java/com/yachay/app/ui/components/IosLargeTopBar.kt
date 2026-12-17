@@ -2,7 +2,7 @@ package com.yachay.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Column
@@ -20,16 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * La barra de navegación de iOS con título grande: arriba, "‹ Atrás" en azul a la izquierda y las
- * acciones a la derecha; debajo, el título en negrita a 34 sp alineado a la izquierda.
- *
- * Reemplaza a la `TopAppBar` de Material, con su flecha y su título chico centrado en una franja.
- * Las acciones que antes flotaban en un botón redondo abajo (el "+") pasan acá, como en iOS.
- */
+/** La barra de arriba: atrás y acciones en una fila; debajo, el título en serif. */
 @Composable
 fun IosLargeTopBar(
     title: String,
@@ -43,34 +38,30 @@ fun IosLargeTopBar(
                 .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // iOS 27: el "atrás" es un círculo de vidrio con el chevrón, y las acciones van juntas
-            // en una cápsula de vidrio a la derecha.
-            if (back != null) {
-                GlassIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBackIos,
-                    contentDescription = back.label,
-                    onClick = back.onBack,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            if (actions != null) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    GlassCapsule(content = actions)
+        if (back != null || actions != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (back != null) BarIconButton(Icons.AutoMirrored.Filled.ArrowBack, back.label, back.onBack)
+                Spacer(Modifier.weight(1f))
+                if (actions != null) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        BarActions(actions)
+                    }
                 }
             }
         }
         Text(
             text = title,
-            fontSize = 34.sp,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontFamily = FontFamily.Serif,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (back == null && actions == null) 12.dp else 0.dp, bottom = 10.dp),
         )
     }
 }

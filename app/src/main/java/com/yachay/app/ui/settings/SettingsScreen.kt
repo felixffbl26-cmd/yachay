@@ -150,7 +150,7 @@ private fun AiSection() {
         }
         Text(
             when (val s = state) {
-                LocalModelState.Ready -> "✓ Lista · funciona sin internet"
+                LocalModelState.Ready -> "Lista. Funciona sin internet."
                 LocalModelState.Missing -> "Falta descargar «${model.label}»"
                 is LocalModelState.Downloading -> "Descargando… ${s.mb} de ${s.totalMb} MB"
                 is LocalModelState.Failed -> "Falló la descarga: ${s.message}"

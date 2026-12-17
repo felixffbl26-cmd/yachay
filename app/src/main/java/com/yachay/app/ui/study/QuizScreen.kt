@@ -174,7 +174,7 @@ fun QuizScreen(
                         }
                     }
                     if (chosen != null) {
-                        if (q.explanation.isNotBlank()) Hint((if (chosen == q.correct) "✅ " else "❌ ") + Latex.replaceInText(q.explanation))
+                        if (q.explanation.isNotBlank()) Hint((if (chosen == q.correct) "Correcto. " else "Incorrecto. ") + Latex.replaceInText(q.explanation))
                         IosButton(onClick = {
                             chosen = null
                             index++

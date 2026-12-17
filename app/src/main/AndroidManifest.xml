@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Para generar los apuntes con Claude y bajar una vez el modelo de voz. -->
+    <!-- Bajar una vez la voz y la IA, y revisar actualizaciones. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Grabar la clase. Se pide al tocar "Empezar a grabar", nunca al abrir la app. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

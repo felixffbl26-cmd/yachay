@@ -1,6 +1,8 @@
 package com.yachay.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -29,7 +31,7 @@ import androidx.compose.ui.unit.dp
 fun SoftCard(
     modifier: Modifier = Modifier,
     tint: Color? = null,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(10.dp),
     contentPadding: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -41,6 +43,7 @@ fun SoftCard(
             modifier
                 .clip(shape)
                 .background(fill, shape)
+                .then(if (tint == null) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape) else Modifier)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(contentPadding),
         content = content,

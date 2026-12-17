@@ -3,10 +3,8 @@ package com.yachay.app.ui
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -15,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -29,7 +29,6 @@ import com.yachay.app.ui.components.DockDestination
 import com.yachay.app.ui.components.DockNavigationState
 import com.yachay.app.ui.components.FloatingNavigationDock
 import com.yachay.app.ui.components.GlassToastHost
-import com.yachay.app.ui.components.LocalHazeState
 import com.yachay.app.ui.lecture.LectureNav
 import com.yachay.app.ui.lecture.LectureScreen
 import com.yachay.app.ui.record.RecordScreen
@@ -45,8 +44,6 @@ import com.yachay.app.ui.study.StudyNav
 import com.yachay.app.ui.study.StudyScreen
 import com.yachay.app.ui.subjects.HomeScreen
 import com.yachay.app.ui.subjects.SubjectScreen
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
 
 private object Routes {
     const val HOME = "home"
@@ -85,11 +82,11 @@ fun YachayNavHost() {
     }
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
-    val recording by RecordingController.state.collectAsState()
+    // Sólo interesa si se está grabando: el estado cambia diez veces por segundo y redibujaría todo.
+    val recording by remember { RecordingController.state.map { it.lectureId != null }.distinctUntilChanged() }.collectAsState(initial = false)
     val now = remember { System.currentTimeMillis() }
     val dueCards by container.db.flashcards().observeDueCount(now).collectAsState(initial = 0)
     val route = backStack?.destination?.route
-    val haze = remember { HazeState() }
     val toasts = remember { SnackbarHostState() }
 
     // Al terminar de grabar se abre la clase recién guardada.
@@ -110,7 +107,7 @@ fun YachayNavHost() {
     LaunchedEffect(Unit) { container.messages.collect { toasts.showSnackbar(it) } }
 
     Box(Modifier.fillMaxSize()) {
-        NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize().haze(haze)) {
+        NavHost(navController = nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize()) {
             composable(Routes.HOME) {
                 HomeScreen(
                     onOpenSubject = { nav.navigate("subject/$it") },
@@ -198,13 +195,12 @@ fun YachayNavHost() {
                 else -> null
             }
         if (dockRoute != null) {
-            CompositionLocalProvider(LocalHazeState provides haze) {
                 FloatingNavigationDock(
                     navigation =
                         DockNavigationState(
                             currentRoute = dockRoute,
                             isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
-                            recording = recording.lectureId != null,
+                            recording = recording,
                             dueCards = dueCards,
                         ),
                     onSearch = { nav.navigate(Routes.SEARCH) },
@@ -216,9 +212,8 @@ fun YachayNavHost() {
                             else -> nav.goTo(Routes.SETTINGS)
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
-            }
         }
         Box(Modifier.align(Alignment.BottomCenter)) { GlassToastHost(toasts, aboveDock = dockRoute != null) }
     }

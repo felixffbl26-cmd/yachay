@@ -82,7 +82,7 @@ fun IosSegmented(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .then(if (isSelected) Modifier.liquidGlass(CircleShape) else Modifier.clip(CircleShape))
+                        .then(if (isSelected) Modifier.panel(CircleShape) else Modifier.clip(CircleShape))
                         .clickable { onSelect(index) }
                         .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -113,22 +113,39 @@ fun MarkdownText(
     onSeek: ((Long) -> Unit)? = null,
     onExplain: ((String) -> Unit)? = null,
 ) {
+    val lines = remember(markdown) { markdownLines(markdown) }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        lines.indices.forEach { MarkdownLine(lines, it, onSeek, onExplain) }
+    }
+}
+
+// Los modelos chicos a veces usan #### o más: se muestran como un subtítulo normal.
+fun markdownLines(markdown: String): List<String> =
+    markdown.lines().map { if (it.trimStart().startsWith("####")) "### " + it.trimStart().trimStart('#').trim() else it }
+
+/** Una sola línea de los apuntes, para poder ponerlas en una lista que sólo dibuja lo visible. */
+@Composable
+fun MarkdownLine(
+    lines: List<String>,
+    index: Int,
+    onSeek: ((Long) -> Unit)? = null,
+    onExplain: ((String) -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val link = SpanStyle(color = colors.primary, fontWeight = FontWeight.SemiBold)
-    // Los modelos chicos a veces usan #### o más: se muestran como un subtítulo normal.
-    val lines = remember(markdown) { markdown.lines().map { if (it.trimStart().startsWith("####")) "### " + it.trimStart().trimStart('#').trim() else it } }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        lines.forEachIndexed { index, raw ->
+    val mark = com.yachay.app.ui.theme.highlighter()
+    val raw = lines[index]
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val line = raw.trimEnd()
             val indent = (raw.length - raw.trimStart().length) / 2
             val trimmed = line.trimStart()
             when {
                 trimmed.isEmpty() -> Box(Modifier.height(4.dp))
                 trimmed.startsWith("### ") -> {
-                    Text(inline(trimmed.removePrefix("### "), link, onSeek), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp))
+                    Text(inline(trimmed.removePrefix("### "), link, onSeek, mark), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface, modifier = Modifier.padding(top = 8.dp))
                     if (onExplain != null) {
                         Text(
-                            "✨ Explícamelo fácil",
+                            "Explicar más fácil",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.tertiary,
@@ -142,20 +159,19 @@ fun MarkdownText(
                     }
                 }
                 trimmed.startsWith("## ") ->
-                    Text(inline(trimmed.removePrefix("## "), link, onSeek), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.secondary, modifier = Modifier.padding(top = 14.dp))
+                    Text(inline(trimmed.removePrefix("## "), link, onSeek, mark), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.secondary, modifier = Modifier.padding(top = 14.dp))
                 trimmed.startsWith("# ") ->
-                    Text(inline(trimmed.removePrefix("# "), link, onSeek), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+                    Text(inline(trimmed.removePrefix("# "), link, onSeek, mark), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
                 trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4 -> FormulaBlock(trimmed.removeSurrounding("$$"))
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") ->
-                    Bullet("•", inline(trimmed.drop(2), link, onSeek), indent)
+                    Bullet("•", inline(trimmed.drop(2), link, onSeek, mark), indent)
                 Regex("""^\d+[.)] """).containsMatchIn(trimmed) -> {
                     val number = trimmed.substringBefore(' ')
-                    Bullet(number, inline(trimmed.substringAfter(' '), link, onSeek), indent)
+                    Bullet(number, inline(trimmed.substringAfter(' '), link, onSeek, mark), indent)
                 }
                 trimmed == "---" -> Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(iosPalette().separator))
-                else -> Text(inline(trimmed, link, onSeek), fontSize = 16.sp, lineHeight = 23.sp, color = colors.onSurface)
+                else -> Text(inline(trimmed, link, onSeek, mark), fontSize = 16.sp, lineHeight = 23.sp, color = colors.onSurface)
             }
-        }
     }
 }
 
@@ -216,6 +232,7 @@ private fun inline(
     text: String,
     link: SpanStyle,
     onSeek: ((Long) -> Unit)?,
+    mark: androidx.compose.ui.graphics.Color,
 ): AnnotatedString =
     buildAnnotatedString {
         var i = 0
@@ -239,7 +256,7 @@ private fun inline(
                 }
                 text.startsWith("**", i) && text.indexOf("**", i + 2) > 0 -> {
                     val end = text.indexOf("**", i + 2)
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(Latex.replaceInText(text.substring(i + 2, end))) }
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, background = mark)) { append(Latex.replaceInText(text.substring(i + 2, end))) }
                     i = end + 2
                 }
                 text[i] == '*' && text.indexOf('*', i + 1) > i + 1 -> {
@@ -292,20 +309,24 @@ class AudioPlayerState {
 fun rememberAudioPlayer(path: String, enabled: Boolean): AudioPlayerState {
     val state = remember(path) { AudioPlayerState() }
     DisposableEffect(path, enabled) {
+        var pending: MediaPlayer? = null
         if (enabled && File(path).length() > 44) {
             try {
                 val p = MediaPlayer()
                 p.setDataSource(path)
-                p.prepare()
                 p.setOnCompletionListener { state.playing = false }
-                state.player = p
-                state.durationMs = p.duration.toLong()
+                p.setOnPreparedListener {
+                    state.player = it
+                    state.durationMs = it.duration.toLong()
+                }
+                pending = p
+                p.prepareAsync()
             } catch (_: Exception) {
                 state.player = null
             }
         }
         onDispose {
-            state.player?.release()
+            pending?.release()
             state.player = null
             state.playing = false
         }

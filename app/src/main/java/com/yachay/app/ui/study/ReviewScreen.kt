@@ -42,7 +42,7 @@ import com.yachay.app.ui.components.IosScreen
 import com.yachay.app.ui.components.PanelBack
 import com.yachay.app.ui.components.StateView
 import com.yachay.app.ui.components.iosPalette
-import com.yachay.app.ui.components.liquidGlass
+import com.yachay.app.ui.components.panel
 import kotlinx.coroutines.launch
 
 /**
@@ -118,7 +118,7 @@ private fun FlipCard(
                 .graphicsLayer {
                     rotationY = rotation
                     cameraDistance = 12 * density
-                }.liquidGlass(RoundedCornerShape(32.dp), tint = MaterialTheme.colorScheme.surface)
+                }.panel(RoundedCornerShape(32.dp))
                 .clickable(onClick = onClick)
                 .padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -162,7 +162,7 @@ private fun GradeButton(
             Grade.EASY -> Color(0xFF007AFF)
         }
     Column(
-        modifier = modifier.liquidGlass(RoundedCornerShape(22.dp), tint = color).clickable(onClick = onClick).padding(vertical = 12.dp),
+        modifier = modifier.panel(RoundedCornerShape(22.dp), tint = color).clickable(onClick = onClick).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(grade.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)

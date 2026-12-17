@@ -15,8 +15,8 @@ android {
         applicationId = "com.yachay.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 11
-        versionName = "3.0.8"
+        versionCode = 12
+        versionName = "3.1.0"
         ndk {
             // Vosk trae librerías nativas: sólo las de teléfonos reales y del emulador de PC.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -132,7 +132,6 @@ dependencies {
     implementation("${libs.jna.get()}@aar")
 
     // Vidrio con desenfoque real detrás (Liquid Glass) en Android 12+; en versiones viejas, translúcido.
-    implementation(libs.haze)
     implementation(libs.litertlm)
 
     testImplementation(libs.junit)

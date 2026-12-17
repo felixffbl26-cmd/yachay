@@ -9,7 +9,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import com.yachay.app.ui.components.IosLargeTopBar
+import com.yachay.app.ui.components.MarkdownLine
+import com.yachay.app.ui.components.markdownLines
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -55,7 +62,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,7 +91,6 @@ import com.yachay.app.ui.components.IosChevron
 import com.yachay.app.ui.components.IosGroup
 import com.yachay.app.ui.components.IosIconBadge
 import com.yachay.app.ui.components.IosRow
-import com.yachay.app.ui.components.IosScreen
 import com.yachay.app.ui.components.IosSectionHeader
 import com.yachay.app.ui.components.IosSegmented
 import com.yachay.app.ui.components.MarkdownText
@@ -134,28 +139,65 @@ fun LectureScreen(
     val job = jobs[lectureId]
     val player = rememberAudioPlayer(current.audioPath, enabled = !current.recording && job !is LectureJob.Importing)
 
-    IosScreen(
-        title = current.title,
-        back = PanelBack("Atrás", nav.back),
-        spacing = 12.dp,
-        actions = {
+    val noteLines = remember(current.notes) { markdownLines(current.notes) }
+    val spoken = remember(current.transcript) { parseTranscript(current.transcript) }
+    var explaining by remember { mutableStateOf<String?>(null) }
+    val showNotes = tab == 0 && job !is LectureJob.WritingNotes && current.notes.isNotBlank()
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        IosLargeTopBar(title = current.title, back = PanelBack("Atrás", nav.back)) {
             IconButton(onClick = { exporting = true }, enabled = current.notes.isNotBlank() || current.transcript.isNotBlank()) {
                 Icon(Icons.Filled.IosShare, contentDescription = "Exportar o compartir")
             }
             IconButton(onClick = { renaming = true }) { Icon(Icons.Filled.Edit, contentDescription = "Renombrar") }
             IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar clase", tint = iosPalette().red) }
-        },
-    ) {
-        Hint(listOfNotNull(formatDate(current.createdAt), formatDuration(current.durationMs), if (current.language == "en") "Clase en inglés" else null).joinToString(" · "))
-        if (job is LectureJob.Importing) Progress("Importando audio…", job.progress) else AudioPlayerBar(player)
-        IosSegmented(listOf("Apuntes", "Texto", "Marcas ${markers.size}", "Fotos ${photos.size}"), tab, { tab = it })
-        when (tab) {
-            0 -> NotesTab(current, job, player, nav)
-            1 -> TranscriptTab(current, job, player)
-            2 -> MarkersTab(markers, player) { id -> scope.launch { container.db.markers().delete(id) } }
-            else -> PhotosTab(current, photos, player)
+        }
+        // Lista perezosa: una clase de dos horas tiene cientos de líneas y sólo se dibujan las visibles.
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                    Hint(listOfNotNull(formatDate(current.createdAt), formatDuration(current.durationMs), if (current.language == "en") "Clase en inglés" else null).joinToString(" · "))
+                    if (job is LectureJob.Importing) Progress("Importando audio…", job.progress) else AudioPlayerBar(player)
+                    IosSegmented(listOf("Apuntes", "Texto", "Marcas ${markers.size}", "Fotos ${photos.size}"), tab, { tab = it })
+                }
+            }
+            when {
+                showNotes -> {
+                    if (current.notesStatus == NotesStatus.INCOMPLETE) item { Hint("Los apuntes quedaron cortados porque la clase es muy larga. Puedes regenerarlos.") }
+                    items(noteLines.size) { i ->
+                        NotebookLine { MarkdownLine(noteLines, i, onSeek = { player.seekTo(it) }, onExplain = { explaining = it }) }
+                    }
+                    item { AfterNotes(current, nav) }
+                }
+                tab == 1 && job !is LectureJob.Transcribing && spoken.isNotEmpty() -> {
+                    item { Hint("Toca una frase para escucharla.") }
+                    items(spoken.size) { i ->
+                        val line = spoken[i]
+                        Row(modifier = Modifier.fillMaxWidth().clickable { player.seekTo(line.positionMs) }.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                            Text(formatClock(line.positionMs), fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.width(54.dp))
+                            Text(line.text, fontSize = 16.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    item { TranscribeAgain(current, hasText = true) }
+                }
+                else ->
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            when (tab) {
+                                0 -> NotesPending(current, job, nav)
+                                1 -> TranscriptPending(current, job)
+                                2 -> MarkersTab(markers, player) { id -> scope.launch { container.db.markers().delete(id) } }
+                                else -> PhotosTab(current, photos, player)
+                            }
+                        }
+                    }
+            }
         }
     }
+    explaining?.let { section -> ExplainSheet(current, section) { explaining = null } }
 
     if (exporting) {
         val body = current.notes.ifBlank { current.transcript }
@@ -193,62 +235,69 @@ fun LectureScreen(
     }
 }
 
+/** Una línea de apuntes sobre la hoja, con el margen rojo del cuaderno. */
 @Composable
-private fun ColumnScope.NotesTab(
+private fun NotebookLine(content: @Composable () -> Unit) {
+    val margin = MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .drawBehind { drawLine(margin, Offset(20.dp.toPx(), 0f), Offset(20.dp.toPx(), size.height), 1.5.dp.toPx()) }
+            .padding(start = 32.dp, end = 14.dp, top = 2.dp, bottom = 2.dp),
+    ) { content() }
+}
+
+@Composable
+private fun AfterNotes(
     lecture: Lecture,
-    job: LectureJob?,
-    player: AudioPlayerState,
     nav: LectureNav,
 ) {
     val container = LocalContext.current.container
-    val hasTranscript = lecture.transcript.isNotBlank()
-    var explaining by remember { mutableStateOf<String?>(null) }
-    when {
-        job is LectureJob.WritingNotes -> {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Hint("Escribiendo tus apuntes…")
-            }
-            if (job.text.isNotBlank()) SoftCard { MarkdownText(job.text) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
+        if (lecture.notesStatus == NotesStatus.ERROR && lecture.notesError != null) Hint(lecture.notesError, iosPalette().red)
+        StudyTools(lecture, nav)
+        IosButton(onClick = { container.generateNotes(lecture.id) }, style = IosButtonStyle.GLASS, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Volver a generar")
         }
-        lecture.notes.isNotBlank() -> {
-            if (lecture.notesStatus == NotesStatus.INCOMPLETE) Hint("Los apuntes quedaron cortados porque la clase es muy larga. Puedes regenerarlos.")
-            if (lecture.notesStatus == NotesStatus.ERROR && lecture.notesError != null) Hint(lecture.notesError, iosPalette().red)
-            SoftCard { MarkdownText(lecture.notes, onSeek = { player.seekTo(it) }, onExplain = { explaining = it }) }
-            StudyTools(lecture, nav)
-            IosButton(onClick = { container.generateNotes(lecture.id) }, style = IosButtonStyle.GLASS, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("  Volver a generar")
-            }
+        SlidesRow(lecture)
+    }
+}
+
+/** Mientras no hay apuntes: el avance, o cómo generarlos. */
+@Composable
+private fun NotesPending(
+    lecture: Lecture,
+    job: LectureJob?,
+    nav: LectureNav,
+) {
+    val container = LocalContext.current.container
+    if (job is LectureJob.WritingNotes) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Hint("Escribiendo tus apuntes…")
         }
-        else -> {
-            SoftCard {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(8.dp))
-                Text("Apuntes automáticos", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Resumen, esquema, fórmulas, conceptos clave, lo que entra en el examen, tus marcas explicadas y preguntas de repaso. La IA trabaja dentro de tu teléfono: tarda unos minutos y puedes seguir usando la app.",
-                    fontSize = 15.sp,
-                    color = iosPalette().secondaryLabel,
-                )
-            }
-            if (lecture.notesStatus == NotesStatus.ERROR && lecture.notesError != null) Hint(lecture.notesError, iosPalette().red)
-            when {
-                !hasTranscript -> Hint("Primero hace falta la transcripción (pestaña Texto).")
-                !container.llm.isReady ->
-                    IosButton(onClick = nav.settings, modifier = Modifier.fillMaxWidth()) { Text("Bajar la IA (una sola vez)") }
-                else ->
-                    IosButton(onClick = { container.generateNotes(lecture.id) }, style = IosButtonStyle.FILLED, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("  Generar apuntes")
-                    }
-            }
+        if (job.text.isNotBlank()) SoftCard { MarkdownText(job.text) }
+    } else {
+        SoftCard {
+            Text("Todavía no hay apuntes", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Resumen, temas, fórmulas, lo que entra en el examen y preguntas de repaso. Se escriben en tu teléfono; tarda unos minutos y puedes seguir usando la app.",
+                fontSize = 15.sp,
+                color = iosPalette().secondaryLabel,
+            )
+        }
+        if (lecture.notesStatus == NotesStatus.ERROR && lecture.notesError != null) Hint(lecture.notesError, iosPalette().red)
+        when {
+            lecture.transcript.isBlank() -> Hint("Primero hace falta la transcripción (pestaña Texto).")
+            !container.llm.isReady -> IosButton(onClick = nav.settings, modifier = Modifier.fillMaxWidth()) { Text("Bajar la IA (una sola vez)") }
+            else -> IosButton(onClick = { container.generateNotes(lecture.id) }, style = IosButtonStyle.FILLED, modifier = Modifier.fillMaxWidth()) { Text("Generar apuntes") }
         }
     }
     SlidesRow(lecture)
-    explaining?.let { section -> ExplainSheet(lecture, section) { explaining = null } }
 }
 
 /** Las herramientas para estudiar esta clase, debajo de los apuntes. */
@@ -275,7 +324,7 @@ private fun StudyTools(
         ToolTile(Icons.Filled.Quiz, Color(0xFF34C759), "Cuestionario", "Preguntas de práctica", Modifier.weight(1f)) { nav.quiz(lecture.id) }
     }
     TileRow {
-        ToolTile(Icons.Filled.AccountTree, Color(0xFF5856D6), "Mapa conceptual", "Los temas y cómo se conectan", Modifier.weight(1f)) { nav.map(lecture.id) }
+        ToolTile(Icons.Filled.AccountTree, Color(0xFF5856D6), "Mapa conceptual", "Los temas de un vistazo", Modifier.weight(1f)) { nav.map(lecture.id) }
         ToolTile(
             Icons.AutoMirrored.Filled.Assignment,
             Color(0xFFFF3B30),
@@ -346,47 +395,40 @@ private fun ExplainSheet(
 }
 
 @Composable
-private fun ColumnScope.TranscriptTab(
+private fun TranscriptPending(
     lecture: Lecture,
     job: LectureJob?,
-    player: AudioPlayerState,
 ) {
-    val container = LocalContext.current.container
-    val voice = container.speechFor(lecture.language)
-    val voiceState by voice.state.collectAsState()
     if (job is LectureJob.Transcribing) {
         Progress("Transcribiendo sin internet…", job.progress)
         return
     }
-    val lines = remember(lecture.transcript) { parseTranscript(lecture.transcript) }
-    if (lines.isEmpty()) {
-        Hint(
-            when (lecture.transcriptStatus) {
-                TranscriptStatus.ERROR -> "No se pudo transcribir este audio."
-                TranscriptStatus.LIVE -> "Se está transcribiendo mientras grabas."
-                else -> if (lecture.transcript.isBlank() && lecture.transcriptStatus == TranscriptStatus.DONE) "No se reconoció voz en el audio." else "Esta clase todavía no tiene transcripción."
-            },
-        )
+    Hint(
+        when (lecture.transcriptStatus) {
+            TranscriptStatus.ERROR -> "No se pudo transcribir este audio."
+            TranscriptStatus.LIVE -> "Se está transcribiendo mientras grabas."
+            TranscriptStatus.DONE -> "No se reconoció voz en el audio."
+            else -> "Esta clase todavía no tiene transcripción."
+        },
+    )
+    TranscribeAgain(lecture, hasText = false)
+}
+
+@Composable
+private fun TranscribeAgain(
+    lecture: Lecture,
+    hasText: Boolean,
+) {
+    if (lecture.recording) return
+    val container = LocalContext.current.container
+    val voiceState by container.speechFor(lecture.language).state.collectAsState()
+    if (voiceState is SpeechModelState.Ready) {
+        IosButton(onClick = { container.transcribe(lecture.id) }, style = IosButtonStyle.GLASS, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(if (hasText) "  Transcribir de nuevo" else "  Transcribir el audio")
+        }
     } else {
-        Hint("Toca una frase para escucharla.")
-        SoftCard(contentPadding = 0.dp) {
-            lines.forEach { line ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { player.seekTo(line.positionMs) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Text(formatClock(line.positionMs), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.width(54.dp))
-                    Text(line.text, fontSize = 16.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
-    }
-    if (!lecture.recording) {
-        if (voiceState is SpeechModelState.Ready) {
-            IosButton(onClick = { container.transcribe(lecture.id) }, style = IosButtonStyle.GLASS, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(if (lines.isEmpty()) "  Transcribir el audio" else "  Transcribir de nuevo")
-            }
-        } else {
-            Hint(if (lecture.language == "en") "Descarga la voz en inglés en Ajustes para transcribir." else "Descarga la voz en español en Ajustes para transcribir.")
-        }
+        Hint(if (lecture.language == "en") "Descarga la voz en inglés en Ajustes para transcribir." else "Descarga la voz en español en Ajustes para transcribir.")
     }
 }
 
@@ -397,13 +439,13 @@ private fun MarkersTab(
     onDelete: (Long) -> Unit,
 ) {
     if (markers.isEmpty()) {
-        Hint("Durante la grabación puedes marcar momentos: ⭐ importante, ❓ no entendí, 📝 entra en examen, 📌 tarea. La IA los explica en tus apuntes.")
+        Hint("Durante la grabación puedes marcar momentos: importante, no entendí, entra en examen o tarea. La IA los explica en tus apuntes.")
         return
     }
     IosGroup {
         markers.forEach { m ->
             IosRow(
-                title = "${m.kind.emoji}  ${m.kind.label}",
+                title = m.kind.label,
                 subtitle = "Minuto ${formatClock(m.positionMs)} · toca para escuchar",
                 trailing = {
                     IconButton(onClick = { onDelete(m.id) }) { Icon(Icons.Filled.Delete, contentDescription = "Quitar marca", tint = iosPalette().secondaryLabel) }

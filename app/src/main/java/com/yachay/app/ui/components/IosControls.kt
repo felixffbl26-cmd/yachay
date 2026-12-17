@@ -160,8 +160,8 @@ fun IosButton(
                 .heightIn(min = 48.dp)
                 .then(
                     when (style) {
-                        IosButtonStyle.GLASS -> Modifier.liquidGlass(BUTTON_SHAPE)
-                        IosButtonStyle.FILLED -> Modifier.liquidGlass(BUTTON_SHAPE, tint = container)
+                        IosButtonStyle.GLASS -> Modifier.panel(BUTTON_SHAPE)
+                        IosButtonStyle.FILLED -> Modifier.panel(BUTTON_SHAPE, tint = container)
                         else -> Modifier.clip(BUTTON_SHAPE).background(container)
                     },
                 )

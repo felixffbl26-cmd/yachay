@@ -6,6 +6,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
@@ -29,11 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * La barra de pestañas de iOS 27: una cápsula de Liquid Glass que flota sobre el contenido (y lo
- * desenfoca), con la pestaña elegida dentro de una "lente" de vidrio más clara, y la búsqueda en
- * un círculo de vidrio aparte a la derecha.
- */
+/** La barra de abajo: cinco destinos, plana, con una línea que la separa del contenido. */
 @Composable
 fun FloatingNavigationDock(
     navigation: DockNavigationState,
@@ -41,17 +42,9 @@ fun FloatingNavigationDock(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haze = LocalHazeState.current
-    val vertical = if (navigation.isLandscape) 6.dp else 10.dp
-    Row(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = vertical),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.liquidGlass(CircleShape, haze = haze).padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().height(if (navigation.isLandscape) 52.dp else 62.dp), verticalAlignment = Alignment.CenterVertically) {
             navigation.destinations.forEach { destination ->
                 DockItem(
                     icon = destination.icon,
@@ -64,14 +57,10 @@ fun FloatingNavigationDock(
                             else -> null
                         },
                     onClick = { onNavigate(destination.id) },
+                    modifier = Modifier.weight(1f),
                 )
             }
-        }
-        Box(
-            modifier = Modifier.size(58.dp).liquidGlass(CircleShape, haze = haze).clickable(onClick = onSearch),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.Search, contentDescription = "Buscar en todas las clases", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+            DockItem(Icons.Filled.Search, "Buscar", selected = false, badge = null, onClick = onSearch, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -83,29 +72,19 @@ private fun DockItem(
     selected: Boolean,
     badge: Int?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = isDarkGlass()
-    val tint by animateColorAsState(if (selected) colors.primary else colors.onSurface, label = "pestaña")
-    val lens by animateColorAsState(
-        if (selected) (if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)) else Color.Transparent,
-        label = "lente",
-    )
+    val tint = if (selected) colors.primary else colors.onSurfaceVariant
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier =
-            Modifier
-                .widthIn(min = 66.dp)
-                .clip(CircleShape)
-                .background(lens)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.clickable(onClick = onClick).padding(vertical = 6.dp),
     ) {
         Box {
-            Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
             if (badge != null) DockBadge(count = badge, modifier = Modifier.align(Alignment.TopEnd))
         }
-        Text(text = label, color = tint, fontSize = 10.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(text = label, color = tint, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false)
     }
 }
 
@@ -120,7 +99,7 @@ private fun DockBadge(
                 .offset(x = 8.dp, y = (-4).dp)
                 .size(if (count == 0) 11.dp else 16.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFFF453A))
+                .background(MaterialTheme.colorScheme.error)
                 .border(1.dp, MaterialTheme.colorScheme.background, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -133,4 +112,4 @@ private fun DockBadge(
 private const val MAX_BADGE_COUNT = 9
 
 /** Cuánto hay que subir el contenido para que el final de una lista no quede debajo del dock. */
-val DOCK_CLEARANCE_PORTRAIT = 100.dp
+val DOCK_CLEARANCE_PORTRAIT = 72.dp

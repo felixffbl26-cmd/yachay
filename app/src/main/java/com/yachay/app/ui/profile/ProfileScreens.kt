@@ -67,7 +67,7 @@ import com.yachay.app.ui.components.IosTextFieldShape
 import com.yachay.app.ui.components.PanelBack
 import com.yachay.app.ui.components.iosPalette
 import com.yachay.app.ui.components.iosTextFieldColors
-import com.yachay.app.ui.components.liquidGlass
+import com.yachay.app.ui.components.panel
 
 /** La foto del perfil, o sus iniciales sobre su color. */
 @Composable
@@ -211,7 +211,6 @@ fun WelcomeScreen() {
     ) {
         Spacer(Modifier.height(24.dp))
         if (step == 0) {
-            Text("👋", fontSize = 56.sp)
             Text("Bienvenido a Yachay", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
             Text(
                 "Graba tus clases y Yachay te arma los apuntes, tarjetas de repaso, cuestionarios y mapas. Todo funciona dentro de tu teléfono: sin cuentas, sin claves y gratis.",
@@ -221,12 +220,12 @@ fun WelcomeScreen() {
                 modifier = Modifier.widthIn(max = 520.dp),
             )
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().liquidGlass(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(18.dp),
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().panel(androidx.compose.foundation.shape.RoundedCornerShape(26.dp)).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Benefit("🎙️", "Transcribe sin internet", "El audio de tus clases nunca sale del teléfono.")
-                Benefit("✨", "IA en tu teléfono", "Apuntes, resúmenes y preguntas sin pagar nada.")
-                Benefit("🔄", "Se actualiza sola", "Cuando haya una versión nueva, te avisa.")
+                Benefit("Transcribe sin internet", "El audio de tus clases nunca sale del teléfono.")
+                Benefit("IA en tu teléfono", "Apuntes, resúmenes y preguntas sin pagar nada.")
+                Benefit("Se actualiza sola", "Cuando haya una versión nueva, te avisa.")
             }
             IosButton(onClick = { step = 1 }, style = IosButtonStyle.FILLED, modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()) { Text("Empezar") }
         } else {
@@ -253,15 +252,11 @@ fun WelcomeScreen() {
 
 @Composable
 private fun Benefit(
-    emoji: String,
     title: String,
     detail: String,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(emoji, fontSize = 26.sp, modifier = Modifier.padding(end = 12.dp))
-        Column {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(detail, fontSize = 14.sp, color = iosPalette().secondaryLabel)
-        }
+    Column {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Text(detail, fontSize = 14.sp, color = iosPalette().secondaryLabel)
     }
 }

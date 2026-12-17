@@ -13,7 +13,6 @@ import com.yachay.app.update.Updater
 import com.yachay.app.ai.NotesGenerator
 import com.yachay.app.ai.NotesResult
 import com.yachay.app.ai.StudyAi
-import com.yachay.app.ai.toJson
 import com.yachay.app.data.Flashcard
 import com.yachay.app.data.Photo
 import com.yachay.app.data.StudyGuide
@@ -351,11 +350,9 @@ class AppContainer(private val app: Application) {
                                 if (keep) notify(result.message)
                             }
                 }
-                // Los avisos del profe pasan solos a la lista de pendientes; el mapa y las tarjetas
-                // también se arman solos.
+                // Los avisos del profe pasan solos a la lista de pendientes; y las tarjetas también.
                 if (result !is NotesResult.Failed) {
                     extractTasks(lectureId)
-                    makeConceptMap(lectureId)
                     if (db.flashcards().observeCount(lectureId).first() == 0) makeFlashcards(lectureId)
                 }
             } finally {
@@ -480,12 +477,6 @@ class AppContainer(private val app: Application) {
             if (cards.isEmpty()) throw AiException("La IA no armó tarjetas. Vuelve a intentar.")
             db.flashcards().insertAll(cards.map { Flashcard(lectureId = lectureId, subjectId = lecture.subjectId, front = it.front, back = it.back) })
             notify("${cards.size} tarjetas nuevas para repasar.")
-        }
-
-    fun makeConceptMap(lectureId: Long) =
-        runTask("map-$lectureId") {
-            val lecture = db.lectures().get(lectureId) ?: return@runTask
-            db.lectures().setConceptMap(lectureId, study.conceptMap(lecture.title, studyText(lecture)).toJson())
         }
 
     /** Arma una guía de examen con las clases elegidas. Devuelve el id de la guía para abrirla. */
