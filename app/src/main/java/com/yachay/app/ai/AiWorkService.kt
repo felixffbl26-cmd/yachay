@@ -71,7 +71,7 @@ class AiWorkService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "IA trabajando", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Yachay está escribiendo")
             .setContentText(text ?: "La IA está trabajando…")
             .setOngoing(true)

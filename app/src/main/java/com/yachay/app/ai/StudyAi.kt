@@ -274,14 +274,14 @@ class StudyAi(private val llm: LocalLlm) {
                     append('\n')
                 }
             }
-        onText("_Escribiendo el panorama…_\n\n$body")
+        onText("Escribiendo el panorama…\n\n$body")
         val panorama =
             llm.generate(
                 "Escribe en español, en un párrafo de 5 a 7 líneas, qué abarca el examen y cómo se conectan los temas de estas clases. Sin títulos ni saludos.",
                 "Materia: $subject\n\n$summaries",
                 maxOutput = 300,
             ).trim()
-        onText("## Panorama\n$panorama\n\n$body\n\n_Escribiendo el simulacro…_")
+        onText("## Panorama\n$panorama\n\n$body\n\nEscribiendo el simulacro…")
         val mock =
             llm.generate(
                 """
