@@ -103,6 +103,8 @@ object StudyText {
      * una rama y los conceptos de sus viñetas, las hojas. Cada hoja guarda la frase completa como
      * hija, para leerla al tocarla.
      */
+    private val TOPIC_PREFIX = Regex("""^\s*(?:\*\*)?Tema(?:\s+\d+)?(?:\*\*)?\s*[:.\-–]\s*""", RegexOption.IGNORE_CASE)
+
     fun conceptMap(
         title: String,
         markdown: String,
@@ -131,7 +133,8 @@ object StudyText {
             if (!inApuntes) continue
             if (line.startsWith("### ")) {
                 closeBranch()
-                current = short(line.removePrefix("### "), 8)
+                // La IA suele escribir "### Tema: Nombre"; la rama debe llamarse como el nombre.
+                current = short(line.removePrefix("### ").replaceFirst(TOPIC_PREFIX, ""), 8)
                 continue
             }
             val bullet = Regex("""^\s*(?:[-*•]|\d+[.)])\s+(.*)$""").find(line) ?: continue

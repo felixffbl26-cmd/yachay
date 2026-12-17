@@ -174,11 +174,12 @@ class StudyTest {
             StudyText.conceptMap(
                 "Poligonales",
                 "## Resumen\nx\n## Apuntes\n### Poligonal cerrada\n- **Definición**: vuelve al inicio [00:05]\n  - sirve para controlar\n- Error de cierre\n" +
-                    "### Compensación\n- Método de Bowditch\n## Conceptos clave\n- **x**: y",
+                    "### Tema: Compensación\n- Método de Bowditch\n## Conceptos clave\n- **x**: y",
             )
         assertEquals(2, map.children.size)
         assertEquals("Definición", map.children[0].children[0].title)
         assertEquals("Definición: vuelve al inicio", map.children[0].children[0].children[0].title)
+        assertEquals("Compensación", map.children[1].title)
 
         val hits =
             StudyText.retrieve(

@@ -128,7 +128,15 @@ fun MindMap(
                 if (scale == 0f && content.width > 0f) {
                     // Entra a lo ancho, pero nunca tan chico que no se lea.
                     scale = (it.width / (content.width + 40f)).coerceIn(0.65f, 1.2f)
-                    pan = Offset(20f, maxOf(20f, (it.height - content.height * scale) / 2))
+                    // Si el mapa es más alto que la pantalla, abre con el tema central a la vista.
+                    val spare = it.height - content.height * scale
+                    val y =
+                        if (spare >= 40f) {
+                            spare / 2
+                        } else {
+                            (it.height / 2f - nodes.last().rect.center.y * scale).coerceIn(spare - 20f, 20f)
+                        }
+                    pan = Offset(20f, y)
                 }
             }
             .pointerInput(map) {
