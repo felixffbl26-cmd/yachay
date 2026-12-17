@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -88,7 +90,9 @@ fun MindMap(
                 var y = 0f
                 val branches = ArrayList<Placed>()
                 map.children.forEachIndexed { i, b ->
-                    val color = BRANCH_COLORS[i % BRANCH_COLORS.size]
+                    val tone = BRANCH_COLORS[i % BRANCH_COLORS.size]
+                    // Las tintas son para papel claro: sobre fondo oscuro se aclaran para leerse.
+                    val color = if (surface.luminance() < 0.5f) lerp(tone, Color.White, 0.55f) else tone
                     val branch = place(b, 1, color)
                     val leaves = b.children.map { place(it, 2, color) }
                     val branchH = branch.text.size.height + pad * 2
