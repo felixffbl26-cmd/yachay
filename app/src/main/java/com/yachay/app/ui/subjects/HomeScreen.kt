@@ -68,6 +68,11 @@ import com.yachay.app.ui.components.formatDuration
 import com.yachay.app.ui.components.iosPalette
 import com.yachay.app.ui.components.lectureCountLabel
 import kotlinx.coroutines.launch
+import com.yachay.app.ai.LocalModelState
+import com.yachay.app.update.UpdateState
+import com.yachay.app.ui.profile.ProfileAvatar
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.filled.SystemUpdate
 
 /** Donde empieza el texto de una fila con ícono: ahí arranca su separador, como en iOS. */
 val ROW_TEXT_INSET = 62.dp
@@ -89,6 +94,7 @@ fun HomeScreen(
     val recent by container.db.lectures().observeRecent(5).collectAsState(initial = emptyList())
     val recording by RecordingController.state.collectAsState()
     val speech by container.speech.state.collectAsState()
+    val ai by container.llm.state.collectAsState()
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<SubjectSummary?>(null) }
     var deleting by remember { mutableStateOf<SubjectSummary?>(null) }
@@ -109,7 +115,9 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (recording.lectureId != null) RecordingBanner(recording.subjectName, recording.elapsedMs, onOpenRecord)
-            SetupHints(speech, container.apiKeys.hasKey(), onOpenSettings)
+            Greeting()
+            UpdateBanner()
+            SetupHints(speech, ai, onOpenSettings)
             val open = tasks.count { !it.done }
             if (due > 0 || open > 0) {
                 IosGroup(header = "Hoy", dividerInset = ROW_TEXT_INSET) {
@@ -191,15 +199,49 @@ private fun RecordingBanner(
     }
 }
 
+/** "Hola, Felix" con su foto, como la cabecera de una app de iPhone. */
+@Composable
+private fun Greeting() {
+    val profile by LocalContext.current.container.profiles.profile.collectAsState()
+    if (profile.name.isBlank()) return
+    val hour = java.time.LocalTime.now().hour
+    val hello = when (hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+        ProfileAvatar(profile, 40.dp)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text("$hello, ${profile.firstName}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            if (profile.career.isNotBlank()) Text(profile.career, fontSize = 14.sp, color = iosPalette().secondaryLabel)
+        }
+    }
+}
+
+/** Cuando hay una versión nueva bajada: un solo toque para instalarla. */
+@Composable
+private fun UpdateBanner() {
+    val updater = LocalContext.current.container.updater
+    val state by updater.state.collectAsState()
+    val ready = state as? UpdateState.Ready ?: return
+    IosGroup(dividerInset = ROW_TEXT_INSET) {
+        IosRow(
+            title = "Yachay ${ready.release.version} está lista",
+            subtitle = ready.release.notes.lineSequence().firstOrNull { it.isNotBlank() } ?: "Toca para instalar la nueva versión.",
+            leading = { IosIconBadge(Icons.Filled.SystemUpdate, Color(0xFF34C759)) },
+            trailing = { IosChevron("Instalar") },
+            onClick = { updater.install(ready.apk) },
+        )
+    }
+}
+
 /** Los dos pasos de una sola vez que la app necesita, mientras falten. */
 @Composable
 private fun SetupHints(
     speech: SpeechModelState,
-    hasKey: Boolean,
+    ai: LocalModelState,
     onOpenSettings: () -> Unit,
 ) {
     val needsVoice = speech !is SpeechModelState.Ready
-    if (!needsVoice && hasKey) return
+    val needsAi = ai !is LocalModelState.Ready
+    if (!needsVoice && !needsAi) return
     IosGroup(header = "Para empezar", dividerInset = ROW_TEXT_INSET) {
         if (needsVoice) {
             IosRow(
@@ -210,10 +252,15 @@ private fun SetupHints(
                 onClick = onOpenSettings,
             )
         }
-        if (!hasKey) {
+        if (needsAi) {
             IosRow(
-                title = "Conecta la IA para los apuntes",
-                subtitle = "Pega tu clave de Claude en Ajustes.",
+                title =
+                    when (ai) {
+                        is LocalModelState.Downloading -> "Descargando la IA… ${ai.mb} de ${ai.totalMb} MB"
+                        is LocalModelState.Failed -> "No se pudo bajar la IA: toca para reintentar"
+                        else -> "Baja la IA para los apuntes"
+                    },
+                subtitle = "Una sola vez. Funciona sin internet y gratis.",
                 leading = { IosIconBadge(Icons.Filled.AutoAwesome, Color(0xFFAF52DE)) },
                 trailing = { IosChevron() },
                 onClick = onOpenSettings,

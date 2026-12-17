@@ -110,6 +110,8 @@ class RecordingService : Service() {
                 }
                 // Se quedó sin transcripción en vivo pero hay modelo: se transcribe desde el archivo.
                 if (!complete && duration > 0 && container.speechFor(language).isReady) container.transcribe(lectureId)
+                // Con la transcripción en vivo completa, los apuntes empiezan solos.
+                if (complete) container.afterTranscript(lectureId)
             }
             RecordingController.finish(lectureId)
             stopSelf()

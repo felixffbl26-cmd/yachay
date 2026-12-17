@@ -1,8 +1,6 @@
 package com.yachay.app
 
-import com.yachay.app.ai.NotesGenerator
 import com.yachay.app.ai.NotesPrompt
-import com.yachay.app.ai.NotesResult
 import com.yachay.app.audio.WavWriter
 import com.yachay.app.audio.repairWav
 import com.yachay.app.data.Marker
@@ -48,53 +46,33 @@ class YachayTest {
     }
 
     @Test
-    fun promptIncludesMarkersAndTranscript() {
-        val user = NotesPrompt.user("Topografía", "Clase 1", "[00:01] hola", listOf(Marker(lectureId = 1, positionMs = 61_000, kind = MarkerKind.DOUBT)))
-        assertTrue(user.contains("[01:01] No entendí"))
-        assertTrue(user.contains("<transcripcion>\n[00:01] hola\n</transcripcion>"))
-    }
-
-    @Test
-    fun missingKeyIsReportedWithoutNetwork() {
-        val r = NotesGenerator { null }.generate("M", "C", "[00:00] x", emptyList()) {}
-        assertTrue(r is NotesResult.Failed && r.message.contains("Ajustes"))
-    }
-
-    /** Recorre el SDK de verdad: arma el pedido con streaming y fallbacks y lo manda a la API. */
-    @Test
-    fun invalidKeyGoesThroughTheRealApi() {
-        val r = NotesGenerator { "sk-ant-invalida" }.generate("Topografía", "Clase 1", "[00:00] La poligonal cerrada", emptyList()) {}
-        println("generate -> $r")
-        assertTrue(r is NotesResult.Failed && r.message.contains("no es válida"))
-        val test = NotesGenerator { null }.testKey("sk-ant-invalida")
-        println("testKey -> $test")
-        assertTrue(test!!.contains("no es válida"))
-    }
-}
-
-/**
- * Prueba real de apuntes (cuesta unos centavos). Sólo corre si hay una clave en la variable de
- * entorno ANTHROPIC_API_KEY; si no, se salta. Para correrla:
- *   set ANTHROPIC_API_KEY=sk-ant-...   y luego   gradlew testDebugUnitTest
- */
-class RealNotesTest {
-    @Test
-    fun generatesRealNotes() {
-        val key = System.getenv("ANTHROPIC_API_KEY")
-        org.junit.Assume.assumeTrue("Sin ANTHROPIC_API_KEY: se salta", !key.isNullOrBlank())
-        var streamed = 0
+    fun notesAreAssembledWithoutAi() {
         val transcript =
             """
-            [00:00] buenos días hoy vamos a ver la poligonal cerrada en topografía
-            [00:20] una poligonal cerrada empieza y termina en el mismo punto
-            [00:41] el error de cierre angular se calcula comparando la suma de ángulos internos con ciento ochenta por n menos dos
-            [01:10] esto entra en el examen del viernes así que estúdienlo
+            [00:05] hoy vemos la poligonal cerrada
+            [01:01] el error de cierre angular sale de la suma de ángulos
+            [02:10] ojo esto entra en el examen del viernes
+            [03:00] para la próxima clase traigan su wincha
             """.trimIndent()
-        val r = NotesGenerator { key }.generate("Topografía", "Poligonales", transcript, emptyList()) { streamed++ }
-        println(r)
-        assertTrue("Resultado: $r", r is NotesResult.Done || r is NotesResult.Incomplete)
-        val md = (r as? NotesResult.Done)?.markdown ?: (r as NotesResult.Incomplete).markdown
-        assertTrue(md.contains("## Resumen"))
-        assertTrue(streamed > 1)
+        val body = "### Poligonal cerrada\n- La **poligonal cerrada** empieza y termina en el mismo punto [00:05]\n- Suma: \$180(n-2)\$"
+        val md =
+            NotesPrompt.assemble(
+                "Clase de poligonales.",
+                body,
+                transcript,
+                listOf(Marker(id = 7, lectureId = 1, positionMs = 61_000, kind = MarkerKind.DOUBT)),
+                mapOf(7L to "Es la diferencia entre lo medido y lo teórico."),
+                "1. ¿Qué es?\n   - Una figura.",
+                null,
+            )
+        println(md)
+        assertTrue(md.startsWith("## Resumen\nClase de poligonales."))
+        assertTrue(md.contains("## Conceptos clave\n- **poligonal cerrada**"))
+        assertTrue(md.contains("## Fórmulas\n- \$180(n-2)\$"))
+        assertTrue(md.contains("📝 Ojo esto entra en el examen del viernes — **el viernes** [02:10]"))
+        assertTrue(md.contains("traigan su wincha"))
+        assertTrue(md.contains("**[01:01] ❓ No entendí**"))
+        assertTrue(md.contains("  - Es la diferencia"))
+        assertTrue(md.contains("## Preguntas de repaso"))
     }
 }

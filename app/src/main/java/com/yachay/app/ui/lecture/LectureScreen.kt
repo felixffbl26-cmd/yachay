@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.yachay.app.LectureJob
-import com.yachay.app.ai.Claude
+import com.yachay.app.ai.Ai
 import com.yachay.app.container
 import com.yachay.app.data.Lecture
 import com.yachay.app.data.Marker
@@ -229,7 +229,7 @@ private fun ColumnScope.NotesTab(
                 Text("Apuntes automáticos", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Resumen, esquema, fórmulas, conceptos clave, lo que entra en el examen, tus marcas explicadas y preguntas de repaso. Usa también tus fotos de la pizarra y el PDF del profe.",
+                    "Resumen, esquema, fórmulas, conceptos clave, lo que entra en el examen, tus marcas explicadas y preguntas de repaso. La IA trabaja dentro de tu teléfono: tarda unos minutos y puedes seguir usando la app.",
                     fontSize = 15.sp,
                     color = iosPalette().secondaryLabel,
                 )
@@ -237,8 +237,8 @@ private fun ColumnScope.NotesTab(
             if (lecture.notesStatus == NotesStatus.ERROR && lecture.notesError != null) Hint(lecture.notesError, iosPalette().red)
             when {
                 !hasTranscript -> Hint("Primero hace falta la transcripción (pestaña Texto).")
-                !container.apiKeys.hasKey() ->
-                    IosButton(onClick = nav.settings, modifier = Modifier.fillMaxWidth()) { Text("Agregar mi clave de Claude") }
+                !container.llm.isReady ->
+                    IosButton(onClick = nav.settings, modifier = Modifier.fillMaxWidth()) { Text("Bajar la IA (una sola vez)") }
                 else ->
                     IosButton(onClick = { container.generateNotes(lecture.id) }, style = IosButtonStyle.FILLED, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -327,7 +327,7 @@ private fun ExplainSheet(
                 val subject = container.db.subjects().get(lecture.subjectId)?.name ?: ""
                 container.study.explainSimple(subject, section) { text = it }
             } catch (e: Exception) {
-                error = Claude.describe(e)
+                error = Ai.describe(e)
             }
         }
     }
@@ -470,7 +470,7 @@ private fun PhotosTab(
                     Text(
                         when {
                             "photo-${p.id}" in busy -> "Leyendo…"
-                            p.text.isBlank() -> if (container.apiKeys.hasKey()) "Toca para leerla con IA" else "Se lee con IA cuando agregues tu clave"
+                            p.text.isBlank() -> "Toca para leer el texto"
                             else -> p.text
                         },
                         fontSize = 13.sp,

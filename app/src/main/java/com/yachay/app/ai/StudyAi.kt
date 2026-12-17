@@ -2,16 +2,22 @@ package com.yachay.app.ai
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Base64
-import com.anthropic.models.beta.messages.BetaContentBlockParam
-import com.anthropic.models.messages.Base64ImageSource
-import com.anthropic.models.messages.ContentBlockParam
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.yachay.app.data.TaskKind
 import com.yachay.app.speech.parseClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class CardDraft(val front: String, val back: String)
 
@@ -32,206 +38,284 @@ data class QuizQuestion(
 /** Un nodo del mapa conceptual. */
 data class ConceptNode(val title: String, val children: List<ConceptNode>)
 
-/** Una clase lista para mandar como contexto al chat. */
-data class ChatSource(val title: String, val date: String, val text: String, val lectureId: Long = 0)
+/** Una clase lista para mandar como contexto al chat o a la guía. */
+data class ChatSource(val title: String, val date: String, val text: String, val lectureId: Long = 0, val transcript: String = "")
 
 /**
- * Las herramientas de estudio: todas con el modelo rápido, y todas a partir de los **apuntes** y no
- * de la transcripción cruda (son 5 a 10 veces más cortos: más barato y con menos ruido).
+ * Las herramientas de estudio. La IA del teléfono es lenta y tiene memoria corta, así que cada
+ * herramienta le pide poco y lo demás se saca directo del texto:
+ * - Tarjetas y cuestionarios: la IA, sección por sección de los apuntes, en un formato de líneas
+ *   que un modelo chico escribe bien (P:/R:) en vez de JSON.
+ * - Pendientes y mapa conceptual: sin IA (son instantáneos).
+ * - Fotos y PDF: lector de texto de Google (ML Kit) dentro del teléfono.
  */
-class StudyAi(apiKey: () -> String?) {
-    private val claude = Claude(apiKey)
-
-    fun flashcards(subject: String, notes: String): List<CardDraft> {
-        val r =
-            claude.fastText(
-                """
-                Haces tarjetas de estudio (flashcards) en español para un universitario, a partir de sus
-                apuntes de clase. Entre 10 y 20 tarjetas: una idea por tarjeta, la pregunta corta y la
-                respuesta en una o dos líneas. Cubre definiciones, fórmulas (en LaTeX entre ${'$'}), pasos de
-                procedimientos y lo que el profesor dijo que entra en el examen.
-                Responde SOLO con un arreglo JSON: [{"frente": "...", "reverso": "..."}]
-                """.trimIndent(),
-                "Materia: $subject\n\n<apuntes>\n$notes\n</apuntes>",
-            )
-        return parseCards(r.text)
+class StudyAi(private val llm: LocalLlm) {
+    private fun ready() {
+        if (!llm.isReady) throw AiException(Ai.MISSING_MODEL)
     }
 
-    fun quiz(subject: String, notes: String): List<QuizQuestion> {
-        val r =
-            claude.fastText(
-                """
-                Haces un cuestionario de práctica en español sobre una clase universitaria, a partir de los
-                apuntes. 8 preguntas: 6 de opción múltiple (4 opciones, una sola correcta, distractores
-                creíbles) y 2 abiertas. Cada una con el tema corto al que pertenece (2 a 4 palabras, el
-                mismo texto para preguntas del mismo tema) y una explicación breve. Fórmulas en LaTeX
-                entre ${'$'}.
-                Responde SOLO con un arreglo JSON:
-                [{"tipo": "opcion", "pregunta": "...", "opciones": ["...","...","...","..."], "correcta": 0,
-                  "explicacion": "...", "tema": "..."},
-                 {"tipo": "abierta", "pregunta": "...", "respuesta": "...", "tema": "..."}]
-                """.trimIndent(),
-                "Materia: $subject\n\n<apuntes>\n$notes\n</apuntes>",
-            )
-        return parseQuiz(r.text)
+    /** Las secciones ### de los apuntes, juntadas hasta [maxChars] cada grupo. */
+    private fun sections(
+        notes: String,
+        maxChars: Int,
+    ): List<String> {
+        val body = notes.substringAfter("## Apuntes", notes).substringBefore("\n## Conceptos clave").substringBefore("\n## Para el examen")
+        val secs = body.split(Regex("(?m)^(?=### )")).map { it.trim() }.filter { it.length > 40 }
+        if (secs.isEmpty()) return StudyText.chunks(notes, maxChars)
+        val out = ArrayList<String>()
+        val sb = StringBuilder()
+        for (s in secs) {
+            if (sb.isNotEmpty() && sb.length + s.length > maxChars) {
+                out += sb.toString()
+                sb.setLength(0)
+            }
+            sb.append(s.take(maxChars)).append("\n\n")
+        }
+        if (sb.isNotBlank()) out += sb.toString()
+        return out
     }
 
-    /** Los avisos del profe que hay que hacer o estudiar, para la lista de pendientes. */
-    fun tasks(subject: String, notes: String): List<TaskDraft> {
-        val r =
-            claude.fastText(
-                """
-                De los apuntes de una clase, extrae los pendientes que dejó el profesor: lo que entra en el
-                examen, tareas, trabajos, cosas que hay que traer, fechas de prácticas y avisos. Nada más.
-                tipo: "examen", "tarea" o "aviso". fecha: tal como la dijo ("el viernes", "15 de
-                diciembre") o "" si no dijo. minuto: el [mm:ss] de los apuntes, o "" si no aparece.
-                Responde SOLO con un arreglo JSON (vacío si no hay nada):
-                [{"tipo": "tarea", "texto": "...", "fecha": "...", "minuto": "12:34"}]
-                """.trimIndent(),
-                "Materia: $subject\n\n<apuntes>\n$notes\n</apuntes>",
-                maxTokens = 4_000,
-            )
-        return parseTasks(r.text)
+    suspend fun flashcards(
+        subject: String,
+        notes: String,
+        onProgress: (String) -> Unit = {},
+    ): List<CardDraft> {
+        ready()
+        val groups = sections(notes, 5_000).take(5)
+        val cards = ArrayList<CardDraft>()
+        groups.forEachIndexed { i, g ->
+            onProgress("Parte ${i + 1} de ${groups.size}")
+            val r =
+                llm.generate(
+                    """
+                    Haces tarjetas de estudio en español a partir de apuntes de clase. Escribe 5 tarjetas:
+                    una idea por tarjeta, pregunta corta y respuesta en una o dos líneas. Fórmulas en LaTeX
+                    entre ${'$'}. Formato exacto, sin nada más:
+                    P: pregunta
+                    R: respuesta
+                    """.trimIndent(),
+                    "Materia: $subject\n\n<apuntes>\n$g\n</apuntes>",
+                    maxOutput = 420,
+                )
+            cards += parseCards(r)
+        }
+        return cards.distinctBy { StudyText.fold(it.front) }
     }
 
-    fun conceptMap(subject: String, notes: String): ConceptNode {
-        val r =
-            claude.fastText(
-                """
-                Haces el mapa conceptual de una clase a partir de sus apuntes. La raíz es el tema de la
-                clase; de 3 a 6 ramas principales; cada rama con 1 a 5 hijos; como mucho 3 niveles. Textos
-                cortos (de 1 a 6 palabras), sin LaTeX.
-                Responde SOLO con JSON: {"t": "tema", "c": [{"t": "...", "c": [...]}]}
-                """.trimIndent(),
-                "Materia: $subject\n\n<apuntes>\n$notes\n</apuntes>",
-                maxTokens = 4_000,
-            )
-        return parseConceptMap(r.text)
+    suspend fun quiz(
+        subject: String,
+        notes: String,
+    ): List<QuizQuestion> {
+        ready()
+        val groups = sections(notes, 5_000).take(4)
+        val out = ArrayList<QuizQuestion>()
+        for (g in groups) {
+            val r =
+                llm.generate(
+                    """
+                    Haces preguntas de práctica en español sobre unos apuntes de clase. Escribe 2 preguntas de
+                    opción múltiple con 4 opciones y una sola correcta. Formato exacto, sin nada más:
+                    P: pregunta
+                    A) opción
+                    B) opción
+                    C) opción
+                    D) opción
+                    Correcta: letra
+                    Explicación: por qué
+                    Tema: tema en 2 a 4 palabras
+                    """.trimIndent(),
+                    "Materia: $subject\n\n<apuntes>\n$g\n</apuntes>",
+                    maxOutput = 480,
+                    temperature = 0.5,
+                )
+            out += parseQuiz(r)
+        }
+        return out.distinctBy { StudyText.fold(it.question) }.take(8)
     }
+
+    /** Los avisos del profe (examen, tareas, cosas que traer) sacados de lo que se dijo. Sin IA. */
+    fun tasks(transcript: String): List<TaskDraft> =
+        StudyText.notices(transcript).map { n ->
+            TaskDraft(n.kind, n.line.text.trim().replaceFirstChar { it.uppercase() }.take(200), n.due, n.line.positionMs)
+        }
+
+    /** El mapa conceptual sale del esquema de los apuntes. Sin IA. */
+    fun conceptMap(
+        title: String,
+        notes: String,
+    ): ConceptNode = StudyText.conceptMap(title, notes).also { if (it.children.isEmpty()) throw AiException("Los apuntes no tienen temas para armar el mapa. Genera los apuntes primero.") }
 
     /** Reescribe una parte de los apuntes en palabras sencillas, con un ejemplo. */
-    fun explainSimple(
+    suspend fun explainSimple(
         subject: String,
         section: String,
         onText: (String) -> Unit,
-    ): String =
-        claude.fastText(
+    ): String {
+        ready()
+        return llm.generate(
             """
-            Eres un buen compañero que explica fácil. Reescribe la parte de los apuntes que te pasan para
-            que la entienda alguien que se perdió la clase: palabras sencillas, frases cortas, una
-            analogía de la vida diaria en Perú y un ejemplo resuelto paso a paso. Máximo 250 palabras.
-            Markdown simple; fórmulas en LaTeX entre ${'$'}. Empieza directo, sin saludo.
+            Eres un buen compañero que explica fácil. Reescribe esta parte de los apuntes para que la
+            entienda alguien que se perdió la clase: palabras sencillas, frases cortas, una comparación con
+            la vida diaria y un ejemplo paso a paso. Máximo 200 palabras, en español. Fórmulas en LaTeX
+            entre ${'$'}. Empieza directo, sin saludo.
             """.trimIndent(),
-            "Materia: $subject\n\n<parte>\n$section\n</parte>",
-            maxTokens = 6_000,
-            think = true,
+            "Materia: $subject\n\n<parte>\n${section.take(5_000)}\n</parte>",
+            maxOutput = 420,
+            temperature = 0.5,
             onText = onText,
-        ).text
-
-    /** Lee una foto de la pizarra o de una diapositiva: texto, fórmulas y una descripción de gráficos. */
-    fun readPhoto(file: File): String {
-        val jpeg = downscale(file)
-        val image =
-            ContentBlockParam.ofImage(
-                Base64ImageSource.builder().data(Base64.encodeToString(jpeg, Base64.NO_WRAP)).mediaType(Base64ImageSource.MediaType.IMAGE_JPEG).build(),
-            )
-        val r =
-            claude.fast(
-                """
-                Transcribes fotos de la pizarra o de diapositivas tomadas en una clase universitaria.
-                Copia todo el texto legible en orden; las fórmulas en LaTeX entre ${'$'}; si hay un gráfico,
-                tabla o dibujo, descríbelo en una o dos líneas entre corchetes, por ejemplo
-                [Gráfico: curva de oferta y demanda que se cruzan en P*]. No agregues nada que no esté.
-                Si la foto no se lee, responde solo "(no se lee)".
-                """.trimIndent(),
-                listOf(image, ContentBlockParam.ofText("Transcribe esta foto.")),
-                maxTokens = 4_000,
-            )
-        return r.text.trim()
+        )
     }
 
+    /** Lee una foto de la pizarra o de una diapositiva con el lector de texto del teléfono. */
+    suspend fun readPhoto(file: File): String =
+        withContext(Dispatchers.Default) {
+            val bitmap = downscale(file) ?: throw AiException("No se pudo abrir la foto.")
+            ocr(bitmap).ifBlank { "(no se lee)" }
+        }
+
+    /** El texto de un PDF de diapositivas, página por página: "(diap. 3) …". Máximo 60 páginas. */
+    suspend fun readPdf(file: File): String =
+        withContext(Dispatchers.Default) {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                PdfRenderer(fd).use { pdf ->
+                    buildString {
+                        for (i in 0 until minOf(pdf.pageCount, 60)) {
+                            pdf.openPage(i).use { page ->
+                                val scale = 1400f / maxOf(page.width, page.height)
+                                val bmp = Bitmap.createBitmap((page.width * scale).toInt(), (page.height * scale).toInt(), Bitmap.Config.ARGB_8888)
+                                bmp.eraseColor(Color.WHITE)
+                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val text = ocr(bmp).trim()
+                                bmp.recycle()
+                                if (text.isNotEmpty()) append("(diap. ").append(i + 1).append(") ").append(text.replace("\n", " · ").take(600)).append('\n')
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
     /**
-     * Responde una pregunta sobre las clases de una materia, citando la clase y el minuto.
-     * [sources] va en caché: las preguntas siguientes de la misma conversación cuestan mucho menos.
+     * Responde una pregunta sobre las clases de una materia, citando la clase y el minuto. A la IA
+     * sólo le llegan los pedazos de las clases que tienen que ver con la pregunta.
      */
-    fun chat(
+    suspend fun chat(
         subject: String,
         sources: List<ChatSource>,
         history: List<Pair<String, String>>,
         question: String,
         onText: (String) -> Unit,
-    ): String {
+    ): ChatAnswer {
+        ready()
+        val passages =
+            StudyText.retrieve(
+                question + " " + history.lastOrNull()?.first.orEmpty(),
+                sources.map { Triple(it.lectureId, it.title, it.text to it.transcript) },
+                CHAT_CONTEXT_CHARS,
+            )
+        if (passages.isEmpty()) return ChatAnswer("En tus clases de $subject no encontré nada sobre eso.", emptyList())
         val context =
-            buildString {
-                append("Materia: ").append(subject).append("\n\n")
-                sources.forEach { s ->
-                    append("<clase titulo=\"").append(s.title).append("\" fecha=\"").append(s.date).append("\">\n")
-                    append(s.text).append("\n</clase>\n\n")
-                }
-            }
-        return claude.fast(
-            """
-            Eres el asistente de estudio de un universitario. Respondes preguntas sobre sus clases usando
-            SOLO el material de las clases que tienes abajo. Responde en español, claro y breve.
-            Cita siempre de dónde sale: al final de la frase pon la cita así: [Título de la clase · mm:ss].
-            Si en las clases no se habló de eso, dilo claramente y no lo inventes; puedes agregar una
-            explicación general marcada como "(fuera de clase)". Fórmulas en LaTeX entre ${'$'}.
-            """.trimIndent(),
-            listOf(ContentBlockParam.ofText(question)),
-            maxTokens = 6_000,
-            think = true,
-            context = context,
-            history = history,
-            onText = onText,
-        ).text
+            passages.joinToString("\n\n") { p -> "[${StudyText.citation(p)}]\n${p.text}" }
+        val previous = history.takeLast(2).joinToString("\n") { (q, a) -> "Estudiante: $q\nAsistente: ${a.take(400)}" }
+        val text =
+            llm.generate(
+                """
+                Eres el asistente de estudio de un universitario. Responde su pregunta en español, claro y
+                breve, usando SOLO los fragmentos de sus clases que tienes abajo. Al final de cada idea pon
+                entre corchetes de qué fragmento sale, copiando su etiqueta, por ejemplo [Clase 3 · 12:34].
+                Si los fragmentos no hablan de eso, dilo y no inventes.
+                """.trimIndent(),
+                buildString {
+                    append("Materia: ").append(subject).append("\n\n<fragmentos>\n").append(context).append("\n</fragmentos>\n\n")
+                    if (previous.isNotBlank()) append("<conversacion_anterior>\n").append(previous).append("\n</conversacion_anterior>\n\n")
+                    append("Pregunta: ").append(question)
+                },
+                maxOutput = 500,
+                onText = onText,
+            )
+        return ChatAnswer(text, passages.map { it.lectureId }.distinct())
     }
 
-    /** Guía de examen que junta varias clases: con el modelo grande, que razona mejor sobre todo junto. */
-    fun examGuide(
+    data class ChatAnswer(val text: String, val lectureIds: List<Long>)
+
+    /**
+     * Guía de examen de varias clases. Lo que se puede juntar sin IA se junta directo (temas,
+     * fórmulas, avisos de examen); la IA escribe el panorama y el simulacro.
+     */
+    suspend fun examGuide(
         subject: String,
         lectures: List<ChatSource>,
         onText: (String) -> Unit,
     ): AiText {
-        val user =
+        ready()
+        val summaries =
+            lectures.joinToString("\n\n") { l ->
+                val resumen = l.text.substringAfter("## Resumen", "").substringBefore("\n## ").trim()
+                val temas = Regex("(?m)^### (.+)$").findAll(l.text).map { it.groupValues[1].trim() }.take(8).joinToString("; ")
+                "${l.title}: ${resumen.ifBlank { l.text.take(500) }}\nTemas: $temas"
+            }.take(7_000)
+        val body =
             buildString {
-                append("Materia: ").append(subject).append("\n\n")
+                append("## Temas\n")
                 lectures.forEach { l ->
-                    append("<clase titulo=\"").append(l.title).append("\" fecha=\"").append(l.date).append("\">\n").append(l.text).append("\n</clase>\n\n")
+                    val temas = Regex("(?m)^### (.+)$").findAll(l.text).map { it.groupValues[1].trim() }.toList()
+                    append("### ").append(l.title).append(" · ").append(l.date).append('\n')
+                    if (temas.isEmpty()) append("- (sin apuntes: genera los apuntes de esta clase)\n") else temas.forEach { append("- ").append(it).append('\n') }
+                    append('\n')
+                }
+                val exam = lectures.flatMap { l -> StudyText.notices(l.transcript).filter { it.kind == TaskKind.EXAM }.map { l.title to it } }
+                append("## Lo que el profesor dijo que entra\n")
+                if (exam.isEmpty()) append("No se mencionó en estas clases.\n\n") else exam.forEach { (t, n) -> append("- ").append(n.line.text.trim()).append(" — *").append(t).append("*\n") }
+                append('\n')
+                val formulas = lectures.flatMap { StudyText.formulas(it.text) }.distinct()
+                if (formulas.isNotEmpty()) {
+                    append("## Fórmulas\n")
+                    formulas.forEach { append("- ${'$'}").append(it).append("${'$'}\n") }
+                    append('\n')
                 }
             }
-        return claude.deep(
-            """
-            Armas una guía de estudio para el examen a partir de los apuntes de varias clases de una misma
-            materia. En español y en Markdown, con estas secciones:
-            ## Panorama — qué abarca el examen y cómo se conectan los temas (5 a 8 líneas).
-            ## Temas — un ### por tema (no por clase), juntando lo de todas las clases; definiciones,
-            fórmulas (LaTeX entre ${'$'}), procedimientos y ejemplos; al final de cada tema, de qué clases sale.
-            ## Lo que el profesor dijo que entra — todo aviso de examen de las clases, con la clase.
-            ## Fórmulas — todas juntas, en una lista.
-            ## Errores comunes — trampas típicas de estos temas.
-            ## Simulacro — 10 preguntas tipo examen, con sus respuestas al final.
-            Empieza directo con "## Panorama".
-            """.trimIndent(),
-            listOf(BetaContentBlockParam.ofText(user)),
-            32_000,
-            onText,
-        )
+        onText("_Escribiendo el panorama…_\n\n$body")
+        val panorama =
+            llm.generate(
+                "Escribe en español, en un párrafo de 5 a 7 líneas, qué abarca el examen y cómo se conectan los temas de estas clases. Sin títulos ni saludos.",
+                "Materia: $subject\n\n$summaries",
+                maxOutput = 300,
+            ).trim()
+        onText("## Panorama\n$panorama\n\n$body\n\n_Escribiendo el simulacro…_")
+        val mock =
+            llm.generate(
+                """
+                Escribe un simulacro de examen en español: 6 preguntas tipo examen sobre estas clases, numeradas.
+                Después escribe "Respuestas:" y la respuesta corta de cada una.
+                """.trimIndent(),
+                "Materia: $subject\n\n$summaries",
+                maxOutput = 700,
+                temperature = 0.5,
+            ).trim()
+        val md = "## Panorama\n$panorama\n\n$body## Simulacro\n$mock"
+        onText(md)
+        return AiText(md, truncated = false)
     }
 
     companion object {
-        /** La foto achicada a 1568 px por lado (lo que la IA aprovecha) y en JPEG: sube rápido y cuesta menos. */
-        fun downscale(file: File): ByteArray {
+        private const val CHAT_CONTEXT_CHARS = 7_000
+
+        private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+        suspend fun ocr(bitmap: Bitmap): String =
+            suspendCancellableCoroutine { cont ->
+                recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { cont.resume(it.text) }
+                    .addOnFailureListener { cont.resumeWithException(AiException("No se pudo leer el texto: ${it.message}")) }
+            }
+
+        /** La foto achicada a 2048 px por lado: el lector de texto no necesita más. */
+        fun downscale(file: File): Bitmap? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1568) sample *= 2
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }) ?: throw AiException("No se pudo abrir la foto.")
-            val scale = 1568f / maxOf(bitmap.width, bitmap.height)
-            val sized = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true) else bitmap
-            return ByteArrayOutputStream().use { out ->
-                sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
-                out.toByteArray()
-            }
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 2048) sample *= 2
+            return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
         }
     }
 }
@@ -254,26 +338,90 @@ internal fun jsonObjectIn(text: String): JSONObject {
 private inline fun <T> JSONArray.mapObjects(transform: (JSONObject) -> T?): List<T> =
     (0 until length()).mapNotNull { i -> optJSONObject(i)?.let(transform) }
 
-fun parseCards(text: String): List<CardDraft> =
-    jsonArrayIn(text).mapObjects { o ->
-        val front = o.optString("frente").trim()
-        val back = o.optString("reverso").trim()
-        if (front.isEmpty() || back.isEmpty()) null else CardDraft(front, back)
-    }
+private val CARD_Q = Regex("""^\s*(?:\d+[.)]\s*)?(?:\*\*)?(?:P|Pregunta|Q)\s*[:.]\s*(?:\*\*)?\s*(.+)$""", RegexOption.IGNORE_CASE)
+private val CARD_A = Regex("""^\s*(?:\*\*)?(?:R|Respuesta|A)\s*[:.]\s*(?:\*\*)?\s*(.+)$""", RegexOption.IGNORE_CASE)
 
-fun parseQuiz(text: String): List<QuizQuestion> =
-    jsonArrayIn(text).mapObjects { o ->
-        val question = o.optString("pregunta").trim()
-        val topic = o.optString("tema").trim().ifEmpty { "General" }
-        if (question.isEmpty()) return@mapObjects null
-        val options = o.optJSONArray("opciones")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-        if (o.optString("tipo") == "abierta" || options.size < 2) {
-            QuizQuestion(question, emptyList(), -1, o.optString("respuesta").ifEmpty { o.optString("explicacion") }, topic)
-        } else {
-            val correct = o.optInt("correcta", -1)
-            if (correct !in options.indices) null else QuizQuestion(question, options, correct, o.optString("explicacion"), topic)
+/** Tarjetas en formato "P: … / R: …" (o JSON, por si acaso). */
+fun parseCards(text: String): List<CardDraft> {
+    if (text.contains("\"frente\"")) {
+        return runCatching {
+            jsonArrayIn(text).mapObjects { o ->
+                val front = o.optString("frente").trim()
+                val back = o.optString("reverso").trim()
+                if (front.isEmpty() || back.isEmpty()) null else CardDraft(front, back)
+            }
+        }.getOrDefault(emptyList())
+    }
+    val out = ArrayList<CardDraft>()
+    var q: String? = null
+    for (line in text.lines()) {
+        CARD_Q.find(line)?.let { q = it.groupValues[1].trim() }
+            ?: CARD_A.find(line)?.let { a ->
+                val front = q
+                if (!front.isNullOrBlank() && a.groupValues[1].isNotBlank()) out += CardDraft(front, a.groupValues[1].trim())
+                q = null
+            }
+    }
+    return out
+}
+
+private val OPTION = Regex("""^\s*([A-Da-d])[).:-]\s*(.+)$""")
+
+/** Preguntas en formato de líneas (o JSON, por si acaso). Descarta las que vienen mal armadas. */
+fun parseQuiz(text: String): List<QuizQuestion> {
+    if (text.trimStart().startsWith("[") || text.contains("\"pregunta\"")) {
+        return runCatching {
+            jsonArrayIn(text).mapObjects { o ->
+                val question = o.optString("pregunta").trim()
+                val topic = o.optString("tema").trim().ifEmpty { "General" }
+                if (question.isEmpty()) return@mapObjects null
+                val options = o.optJSONArray("opciones")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+                if (o.optString("tipo") == "abierta" || options.size < 2) {
+                    QuizQuestion(question, emptyList(), -1, o.optString("respuesta").ifEmpty { o.optString("explicacion") }, topic)
+                } else {
+                    val correct = o.optInt("correcta", -1)
+                    if (correct !in options.indices) null else QuizQuestion(question, options, correct, o.optString("explicacion"), topic)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+    val out = ArrayList<QuizQuestion>()
+    var q: String? = null
+    val options = ArrayList<String>()
+    var correct = -1
+    var explanation = ""
+    var topic = ""
+
+    fun flush() {
+        val question = q
+        if (!question.isNullOrBlank() && options.size >= 3 && correct in options.indices) {
+            out += QuizQuestion(question, options.toList(), correct, explanation, topic.ifBlank { "General" })
+        }
+        q = null
+        options.clear()
+        correct = -1
+        explanation = ""
+        topic = ""
+    }
+    for (line in text.lines()) {
+        val t = line.trim().removePrefix("**").replace("**", "")
+        when {
+            CARD_Q.containsMatchIn(t) -> {
+                flush()
+                q = CARD_Q.find(t)!!.groupValues[1].trim()
+            }
+            t.startsWith("Correcta", ignoreCase = true) -> {
+                val letter = t.substringAfter(':').trim().firstOrNull { it.isLetter() }?.uppercaseChar()
+                correct = if (letter != null) letter - 'A' else -1
+            }
+            t.startsWith("Explicaci", ignoreCase = true) -> explanation = t.substringAfter(':').trim()
+            t.startsWith("Tema", ignoreCase = true) -> topic = t.substringAfter(':').trim()
+            OPTION.matches(t) && q != null && options.size < 4 -> options += OPTION.find(t)!!.groupValues[2].trim()
         }
     }
+    flush()
+    return out
+}
 
 fun parseTasks(text: String): List<TaskDraft> =
     jsonArrayIn(text).mapObjects { o ->

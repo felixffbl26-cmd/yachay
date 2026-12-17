@@ -29,7 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yachay.app.ai.Claude
+import com.yachay.app.ai.Ai
 import com.yachay.app.ai.QuizQuestion
 import com.yachay.app.container
 import com.yachay.app.data.Lecture
@@ -87,7 +87,7 @@ fun QuizScreen(
                     questions = container.study.quiz(subject, text).ifEmpty { throw IllegalStateException("La IA no armó preguntas. Vuelve a intentar.") }
                 }
             } catch (e: Exception) {
-                error = Claude.describe(e)
+                error = Ai.describe(e)
             }
         }
     }

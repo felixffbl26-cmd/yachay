@@ -220,10 +220,13 @@ private fun ColumnScope.Setup(
 @Composable
 private fun Recording(state: RecordingState) {
     val context = LocalContext.current
+    // En horizontal o en pantallas bajas no entra todo: se desplaza y «Terminar» va arriba.
+    val bajo = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 640
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
+                .then(if (bajo) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = DOCK_CLEARANCE_PORTRAIT + 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -239,7 +242,8 @@ private fun Recording(state: RecordingState) {
             Spacer(Modifier.height(8.dp))
             LevelMeter(if (state.paused) 0f else state.level)
         }
-        LiveText(state, Modifier.weight(1f))
+        if (bajo) StopRow(state)
+        LiveText(state, if (bajo) Modifier.height(110.dp) else Modifier.weight(1f))
         MarkerPad { kind -> RecordingController.addMarker(context, kind) }
         PhotoButton(state.photoCount)
         if (state.markerCount > 0) {
@@ -251,24 +255,30 @@ private fun Recording(state: RecordingState) {
                 textAlign = TextAlign.Center,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigButton(
-                text = if (state.paused) "Seguir" else "Pausa",
-                icon = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                color = iosPalette().fill,
-                textColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-                onClick = { RecordingController.togglePause() },
-            )
-            BigButton(
-                text = if (state.stopping) "Guardando…" else "Terminar",
-                icon = Icons.Filled.Stop,
-                color = Color(0xFFFF453A),
-                modifier = Modifier.weight(1f),
-                enabled = !state.stopping,
-                onClick = { RecordingController.stop() },
-            )
-        }
+        if (!bajo) StopRow(state)
+    }
+}
+
+/** Pausa y Terminar. */
+@Composable
+private fun StopRow(state: RecordingState) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BigButton(
+            text = if (state.paused) "Seguir" else "Pausa",
+            icon = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+            color = iosPalette().fill,
+            textColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            onClick = { RecordingController.togglePause() },
+        )
+        BigButton(
+            text = if (state.stopping) "Guardando…" else "Terminar",
+            icon = Icons.Filled.Stop,
+            color = Color(0xFFFF453A),
+            modifier = Modifier.weight(1f),
+            enabled = !state.stopping,
+            onClick = { RecordingController.stop() },
+        )
     }
 }
 

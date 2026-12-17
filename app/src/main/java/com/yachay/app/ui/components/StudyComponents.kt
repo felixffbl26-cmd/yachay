@@ -115,7 +115,8 @@ fun MarkdownText(
 ) {
     val colors = MaterialTheme.colorScheme
     val link = SpanStyle(color = colors.primary, fontWeight = FontWeight.SemiBold)
-    val lines = remember(markdown) { markdown.lines() }
+    // Los modelos chicos a veces usan #### o más: se muestran como un subtítulo normal.
+    val lines = remember(markdown) { markdown.lines().map { if (it.trimStart().startsWith("####")) "### " + it.trimStart().trimStart('#').trim() else it } }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         lines.forEachIndexed { index, raw ->
             val line = raw.trimEnd()
@@ -232,7 +233,7 @@ private fun inline(
                     i = clock.range.last + 1
                 }
                 formula != null -> {
-                    val body = formula.groups[1]?.value ?: formula.groups[2]?.value ?: ""
+                    val body = Latex.body(formula) ?: ""
                     withStyle(SpanStyle(fontFamily = FontFamily.Serif)) { append(Latex.toUnicode(body)) }
                     i = formula.range.last + 1
                 }

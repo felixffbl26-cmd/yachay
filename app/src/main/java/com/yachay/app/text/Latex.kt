@@ -45,12 +45,18 @@ object Latex {
      */
     fun replaceInText(text: String): String =
         DOLLARS.replace(text) { m ->
-            val body = m.groups[1]?.value ?: m.groups[2]?.value ?: return@replace m.value
+            val body = body(m) ?: return@replace m.value
             toUnicode(body)
         }
 
-    /** $$…$$ o $…$ con algo dentro que no empiece ni termine en espacio (así "$20 y $30" no cuenta). */
-    val DOLLARS = Regex("""\$\$(.+?)\$\$|\$(?!\s)([^$\n]+?)(?<!\s)\$""")
+    /**
+     * $$…$$ o $…$ con algo dentro que no empiece ni termine en espacio (así "$20 y $30" no cuenta).
+     * También "$ V = IR $" (con espacios, como lo escriben las IA chicas) si adentro hay un =, \, ^ o _.
+     */
+    val DOLLARS = Regex("""\$\$(.+?)\$\$|\$(?!\s)([^$\n]+?)(?<!\s)\$|\$\s+([^$\n]*?[=\\^_][^$\n]*?)\s+\$""")
+
+    /** El cuerpo de una fórmula encontrada con [DOLLARS]. */
+    fun body(m: MatchResult): String? = (m.groups[1] ?: m.groups[2] ?: m.groups[3])?.value
 
     private class Parser(private val s: String) {
         private var i = 0

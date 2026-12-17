@@ -80,7 +80,7 @@ fun NewGuideScreen(
     var chosen by remember { mutableStateOf<Set<Long>?>(null) }
     val selected = chosen ?: usable.map { it.id }.toSet()
     IosScreen(title = "Guía de examen", back = PanelBack("Atrás", onBack)) {
-        Hint("Elige las clases que entran en el examen de ${subject?.name ?: ""}. La IA junta todo por temas: fórmulas, lo que el profe dijo que entra, errores comunes y un simulacro.")
+        Hint("Elige las clases que entran en el examen de ${subject?.name ?: ""}. Se juntan los temas, las fórmulas y lo que el profe dijo que entra, y la IA escribe un panorama y un simulacro.")
         if (usable.isEmpty()) {
             StateView(message = "Esta materia todavía no tiene clases con apuntes o transcripción.", modifier = Modifier.padding(top = 24.dp))
             return@IosScreen
@@ -97,10 +97,10 @@ fun NewGuideScreen(
         }
         IosButton(onClick = {
             scope.launch { onCreated(container.createGuide(subjectId, usable.filter { it.id in selected }.map { it.id })) }
-        }, style = IosButtonStyle.FILLED, enabled = selected.isNotEmpty() && container.apiKeys.hasKey(), modifier = Modifier.fillMaxWidth()) {
+        }, style = IosButtonStyle.FILLED, enabled = selected.isNotEmpty() && container.llm.isReady, modifier = Modifier.fillMaxWidth()) {
             Text("Armar guía con ${selected.size} ${if (selected.size == 1) "clase" else "clases"}")
         }
-        if (!container.apiKeys.hasKey()) Hint("Agrega tu clave de Claude en Ajustes.", iosPalette().red)
+        if (!container.llm.isReady) Hint("Primero baja la IA en Ajustes → Inteligencia artificial.", iosPalette().red)
     }
 }
 

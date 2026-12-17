@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yachay.app.ai.ChatSource
-import com.yachay.app.ai.Claude
+import com.yachay.app.ai.Ai
 import com.yachay.app.container
 import com.yachay.app.ui.components.Hint
 import com.yachay.app.ui.components.IosLargeTopBar
@@ -77,8 +77,8 @@ fun ChatScreen(
     val turns = remember { mutableStateListOf<ChatTurn>() }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    // Las clases de contexto se eligen con la primera pregunta y no cambian en la conversación:
-    // así el contexto queda en caché y cada pregunta siguiente cuesta una fracción.
+    // Las clases de la materia se leen una vez por conversación; en cada pregunta la IA recibe sólo
+    // los pedazos que tienen que ver con ella.
     var sources by remember { mutableStateOf<List<ChatSource>?>(null) }
     val list = rememberLazyListState()
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) list.animateScrollToItem(turns.size) }
@@ -93,15 +93,16 @@ fun ChatScreen(
         turns += turn
         scope.launch(Dispatchers.IO) {
             try {
-                val ctx = sources ?: container.chatSources(subjectId, q).also { sources = it }
+                val ctx = sources ?: container.chatSources(subjectId).also { sources = it }
                 if (ctx.isEmpty()) {
                     turn.error = "Esta materia todavía no tiene clases transcritas."
                 } else {
-                    container.study.chat(subject?.name ?: "", ctx, history, q) { turn.answer = it }
-                    turn.cited = ctx.filter { s -> turn.answer.contains(s.title) }
+                    val answer = container.study.chat(subject?.name ?: "", ctx, history, q) { turn.answer = it }
+                    turn.answer = answer.text
+                    turn.cited = ctx.filter { s -> s.lectureId in answer.lectureIds }
                 }
             } catch (e: Exception) {
-                turn.error = Claude.describe(e)
+                turn.error = Ai.describe(e)
             } finally {
                 busy = false
             }

@@ -62,6 +62,7 @@ private object Routes {
     const val GUIDE = "guide/{id}"
     const val NEW_GUIDE = "newguide/{id}"
     const val MAP = "map/{id}"
+    const val PROFILE = "profile"
 
     fun record(
         subject: Long? = null,
@@ -75,8 +76,14 @@ private val idArg = listOf(navArgument("id") { type = NavType.LongType })
 
 @Composable
 fun YachayNavHost() {
-    val nav = rememberNavController()
     val container = LocalContext.current.container
+    val profile by container.profiles.profile.collectAsState()
+    // La primera vez: bienvenida y perfil; después, la app.
+    if (!profile.onboarded) {
+        com.yachay.app.ui.profile.WelcomeScreen()
+        return
+    }
+    val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val recording by RecordingController.state.collectAsState()
     val now = remember { System.currentTimeMillis() }
@@ -141,7 +148,8 @@ fun YachayNavHost() {
                 val subject = entry.arguments?.getLong("subject")?.takeIf { it >= 0 }
                 RecordScreen(preselectedSubject = subject, onOpenSettings = { nav.goTo(Routes.SETTINGS) }, autoStart = entry.arguments?.getBoolean("auto") == true)
             }
-            composable(Routes.SETTINGS) { SettingsScreen() }
+            composable(Routes.SETTINGS) { SettingsScreen(onOpenProfile = { nav.navigate(Routes.PROFILE) }) }
+            composable(Routes.PROFILE) { com.yachay.app.ui.profile.ProfileScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.SEARCH) { SearchScreen(onBack = { nav.popBackStack() }, onOpenLecture = { nav.navigate("lecture/$it") }) }
             composable(Routes.SUBJECT, arguments = idArg) { entry ->
                 SubjectScreen(

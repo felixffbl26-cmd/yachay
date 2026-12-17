@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -13,22 +15,41 @@ android {
         applicationId = "com.yachay.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 11
+        versionName = "3.0.8"
         ndk {
             // Vosk trae librerías nativas: sólo las de teléfonos reales y del emulador de PC.
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 
+    // La clave con que se firma Yachay. Tiene que ser SIEMPRE la misma: Android sólo instala una
+    // actualización encima si viene firmada con la clave de la versión instalada. Está en
+    // `firma/` (fuera de Git): guarda una copia de esa carpeta.
+    val firma = Properties().apply {
+        rootProject.file("firma/firma.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    signingConfigs {
+        create("yachay") {
+            if (firma.isNotEmpty()) {
+                storeFile = file(firma.getProperty("storeFile"))
+                storePassword = firma.getProperty("storePassword")
+                keyAlias = firma.getProperty("keyAlias")
+                keyPassword = firma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (firma.isNotEmpty()) signingConfig = signingConfigs.getByName("yachay")
+        }
         release {
-            // R8 quita el código que no se usa: el SDK de Claude y los íconos pesan ~90 MB sin esto.
+            // R8 quita el código y los íconos que no se usan.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Firmado con la clave de depuración para poder instalar el APK directo en el celular.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (firma.isNotEmpty()) "yachay" else "debug")
         }
     }
 
@@ -39,6 +60,7 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+        freeCompilerArgs += "-Xskip-metadata-version-check"
     }
 
     buildFeatures {
@@ -51,9 +73,22 @@ android {
         disable += "NullSafeMutableLiveData"
     }
 
+    // Un APK por tipo de procesador (los celulares usan arm64; BlueStacks y los emuladores, x86_64)
+    // y uno universal. Cada uno pesa la mitad que el universal: las actualizaciones bajan más rápido.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
     packaging {
+        // Las bibliotecas nativas (IA, voz, lector de texto) van comprimidas: el APK pesa menos.
+        jniLibs { useLegacyPackaging = true }
         resources {
-            // Archivos de metadatos repetidos entre los jars del SDK de Claude (Jackson, OkHttp, Kotlin).
+            // Archivos de metadatos repetidos entre las bibliotecas.
             excludes += listOf(
                 "META-INF/DEPENDENCIES",
                 "META-INF/LICENSE*",
@@ -91,13 +126,14 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     // Apuntes con IA.
-    implementation(libs.anthropic.java)
+    implementation(libs.mlkit.text)
     // Transcripción de voz a texto sin conexión (español).
     implementation(libs.vosk.android) { exclude(group = "net.java.dev.jna") }
     implementation("${libs.jna.get()}@aar")
 
     // Vidrio con desenfoque real detrás (Liquid Glass) en Android 12+; en versiones viejas, translúcido.
     implementation(libs.haze)
+    implementation(libs.litertlm)
 
     testImplementation(libs.junit)
     // android.jar trae org.json sólo como stubs: en las pruebas JVM hace falta el de verdad.

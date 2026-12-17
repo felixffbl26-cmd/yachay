@@ -4,4 +4,6 @@
     <cache-path name="export" path="export/" />
     <!-- Fotos de la pizarra: la cámara escribe acá directamente. -->
     <files-path name="fotos" path="fotos/" />
+    <!-- Actualizaciones de Yachay bajadas de GitHub, para pasárselas al instalador. -->
+    <cache-path name="update" path="update/" />
 </paths>

@@ -3,10 +3,13 @@ package com.yachay.app
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
-import com.yachay.app.ai.ApiKeyStore
 import com.yachay.app.ai.ChatSource
-import com.yachay.app.ai.Claude
+import com.yachay.app.ai.Ai
+import com.yachay.app.ai.AiException
+import com.yachay.app.ai.AiWorkService
+import com.yachay.app.ai.LocalLlm
+import com.yachay.app.profile.ProfileStore
+import com.yachay.app.update.Updater
 import com.yachay.app.ai.NotesGenerator
 import com.yachay.app.ai.NotesResult
 import com.yachay.app.ai.StudyAi
@@ -17,12 +20,17 @@ import com.yachay.app.data.StudyGuide
 import com.yachay.app.data.StudyTask
 import com.yachay.app.reminders.ClassReminders
 import com.yachay.app.ui.components.formatDate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.yachay.app.ai.LocalModelState
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import com.yachay.app.audio.AudioImporter
 import com.yachay.app.audio.repairWav
 import com.yachay.app.data.Lecture
+import com.yachay.app.data.SampleLecture
 import com.yachay.app.data.NotesStatus
 import com.yachay.app.data.Subject
 import com.yachay.app.data.TranscriptStatus
@@ -53,6 +61,11 @@ class YachayApplication : Application() {
         container = AppContainer(this)
         container.recoverInterrupted()
         container.scope.launch { ClassReminders.scheduleNext(this@YachayApplication) }
+        container.scope.launch { container.updater.onAppStart() }
+        // Si a la IA le falta bajarse (o cambió la recomendada para este celular), se baja sola.
+        // Sólo con wifi, para no gastar los datos del celular.
+        val net = getSystemService(android.net.ConnectivityManager::class.java)
+        if (container.profiles.current.onboarded && net?.activeNetwork != null && net.isActiveNetworkMetered == false) container.setupDownloads()
     }
 }
 
@@ -79,9 +92,12 @@ class AppContainer(private val app: Application) {
     /** Voz en español (la de siempre) y en inglés (para clases en inglés). */
     val speech = SpeechModelManager(app, "es")
     val speechEn = SpeechModelManager(app, "en")
-    val apiKeys = ApiKeyStore(app)
-    val notes = NotesGenerator { apiKeys.get() }
-    val study = StudyAi { apiKeys.get() }
+    /** La IA que corre en el teléfono (sin clave ni internet). */
+    val llm = LocalLlm(app)
+    val notes = NotesGenerator(llm)
+    val study = StudyAi(llm)
+    val profiles = ProfileStore(app)
+    val updater = Updater(app)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _jobs = MutableStateFlow<Map<Long, LectureJob>>(emptyMap())
@@ -117,6 +133,26 @@ class AppContainer(private val app: Application) {
     suspend fun ensureSubject(name: String): Long =
         db.subjects().insert(Subject(name = name.trim()))
 
+    /** Crea una clase ya transcrita para probar la IA sin grabar nada, y escribe sus apuntes. */
+    fun createSampleLecture() {
+        scope.launch {
+            val subjectId = db.subjects().observeAll().first().firstOrNull { it.name == SampleLecture.SUBJECT }?.id ?: ensureSubject(SampleLecture.SUBJECT)
+            val id =
+                db.lectures().insert(
+                    Lecture(
+                        subjectId = subjectId,
+                        title = SampleLecture.TITLE,
+                        audioPath = File(app.filesDir, "ejemplo-sin-audio.wav").absolutePath,
+                        durationMs = SampleLecture.DURATION_MS,
+                        transcript = SampleLecture.TRANSCRIPT,
+                        transcriptStatus = TranscriptStatus.DONE,
+                    ),
+                )
+            notify("Clase de ejemplo creada en «${SampleLecture.SUBJECT}». La IA ya está escribiendo sus apuntes.")
+            if (llm.isReady) generateNotes(id)
+        }
+    }
+
     suspend fun deleteSubject(id: Long) {
         db.lectures().listBySubject(id).forEach { File(it.audioPath).delete() }
         db.subjects().delete(id)
@@ -147,8 +183,26 @@ class AppContainer(private val app: Application) {
                     db.lectures().setTranscriptStatus(lecture.id, TranscriptStatus.PENDING)
                 }
                 if (lecture.notesStatus == NotesStatus.RUNNING) {
-                    db.lectures().setNotes(lecture.id, lecture.notes, NotesStatus.ERROR, "Se interrumpió. Vuelve a intentar.")
+                    // Si alcanzó a escribir algunas partes, se quedan como apuntes incompletos.
+                    val status = if (lecture.notes.isNotBlank()) NotesStatus.INCOMPLETE else NotesStatus.ERROR
+                    db.lectures().setNotes(lecture.id, lecture.notes, status, "Se interrumpió. Vuelve a intentar.")
                 }
+            }
+        }
+        // Cada vez que la IA queda lista (al abrir la app o al terminar de bajarse), las clases que
+        // se quedaron sin apuntes se terminan solas.
+        scope.launch {
+            llm.state.map { it is LocalModelState.Ready }.distinctUntilChanged().collect { ready ->
+                if (ready) catchUp()
+            }
+        }
+    }
+
+    private suspend fun catchUp() {
+        for (lecture in db.lectures().listWaitingForAi()) {
+            when {
+                lecture.transcriptStatus == TranscriptStatus.DONE -> afterTranscript(lecture.id)
+                speechFor(lecture.language).isReady && File(lecture.audioPath).length() > 44 -> transcribe(lecture.id)
             }
         }
     }
@@ -163,14 +217,30 @@ class AppContainer(private val app: Application) {
         scope.launch {
             val lecture = db.lectures().get(lectureId) ?: return@launch setJob(lectureId, null)
             db.lectures().setTranscriptStatus(lectureId, TranscriptStatus.RUNNING)
+            var ok = false
             try {
                 val text = Transcriber.transcribeFile(speechFor(lecture.language).load(), File(lecture.audioPath)) { p -> setJob(lectureId, LectureJob.Transcribing(p)) }
                 db.lectures().setTranscript(lectureId, text, TranscriptStatus.DONE)
+                ok = text.isNotBlank()
             } catch (e: Exception) {
                 db.lectures().setTranscriptStatus(lectureId, TranscriptStatus.ERROR)
             } finally {
                 setJob(lectureId, null)
             }
+            if (ok) afterTranscript(lectureId)
+        }
+    }
+
+    /**
+     * Lo que pasa solo cuando una clase ya tiene su transcripción: apuntes, pendientes, mapa
+     * conceptual y tarjetas, uno detrás de otro, sin tocar nada.
+     */
+    fun afterTranscript(lectureId: Long) {
+        scope.launch {
+            val lecture = db.lectures().get(lectureId) ?: return@launch
+            if (lecture.transcript.isBlank()) return@launch
+            extractTasks(lectureId)
+            if (llm.isReady && lecture.notesStatus != NotesStatus.DONE && lecture.notesStatus != NotesStatus.INCOMPLETE) generateNotes(lectureId)
         }
     }
 
@@ -193,39 +263,77 @@ class AppContainer(private val app: Application) {
         }
     }
 
-    /** Escribe los apuntes de una clase con Claude. */
+    /**
+     * La primera vez: baja la voz en español y la IA, una después de la otra, para que la app
+     * quede lista sin tener que entrar a Ajustes.
+     */
+    fun setupDownloads() {
+        scope.launch {
+            if (!speech.isReady) speech.download()
+            if (!llm.isReady) llm.download()
+        }
+    }
+
+    /** Escribe los apuntes de una clase con la IA del teléfono. */
     fun generateNotes(lectureId: Long) {
         if (_jobs.value.containsKey(lectureId)) return
         setJob(lectureId, LectureJob.WritingNotes(""))
+        AiWorkService.begin(app, "Escribiendo apuntes…")
         scope.launch {
             try {
                 val lecture = db.lectures().get(lectureId) ?: return@launch
                 val subject = db.subjects().get(lecture.subjectId)?.name ?: ""
                 val markers = db.markers().list(lectureId)
                 val photos = readPendingPhotos(lectureId)
-                val slides = lecture.slidesPath?.let { File(it) }?.takeIf { it.exists() }?.let { Base64.encodeToString(it.readBytes(), Base64.NO_WRAP) }
+                val slides = lecture.slidesPath?.let { slidesText(File(it)) }
                 db.lectures().setNotes(lectureId, lecture.notes, NotesStatus.RUNNING, null)
+                // Si ya tenía apuntes completos, no se tocan hasta que los nuevos estén listos.
+                val saveParts = !(lecture.notesStatus == NotesStatus.DONE && lecture.notes.isNotBlank())
+                var partial: String? = null
+                var last = 0L
                 val result =
-                    notes.generate(subject, lecture.title, lecture.transcript, markers, photos, lecture.language, slides) { text ->
-                        setJob(lectureId, LectureJob.WritingNotes(text))
+                    notes.generate(
+                        subject, lecture.title, lecture.transcript, markers, photos, lecture.language, slides, profiles.current.promptHint(),
+                        onPartDone = { done, total, md ->
+                            AiWorkService.progress("${lecture.title}: parte $done de $total lista")
+                            // Lo escrito se guarda parte por parte: si algo corta el trabajo, no se pierde.
+                            if (saveParts) {
+                                partial = md
+                                db.lectures().setNotes(lectureId, md, NotesStatus.RUNNING, null)
+                            }
+                        },
+                    ) { text ->
+                        // La pantalla no necesita más de ~4 cuadros por segundo.
+                        val now = System.currentTimeMillis()
+                        if (now - last > 250) {
+                            last = now
+                            setJob(lectureId, LectureJob.WritingNotes(text))
+                        }
                     }
                 when (result) {
                     is NotesResult.Done -> db.lectures().setNotes(lectureId, result.markdown, NotesStatus.DONE, null)
                     is NotesResult.Incomplete -> db.lectures().setNotes(lectureId, result.markdown, NotesStatus.INCOMPLETE, null)
-                    is NotesResult.Failed -> db.lectures().setNotes(lectureId, lecture.notes, NotesStatus.ERROR, result.message)
+                    is NotesResult.Failed ->
+                        partial?.let { db.lectures().setNotes(lectureId, it, NotesStatus.INCOMPLETE, result.message) }
+                            ?: db.lectures().setNotes(lectureId, lecture.notes, NotesStatus.ERROR, result.message)
                 }
-                // Los avisos del profe pasan solos a la lista de pendientes.
-                if (result !is NotesResult.Failed) extractTasks(lectureId)
+                // Los avisos del profe pasan solos a la lista de pendientes; el mapa y las tarjetas
+                // también se arman solos.
+                if (result !is NotesResult.Failed) {
+                    extractTasks(lectureId)
+                    makeConceptMap(lectureId)
+                    if (db.flashcards().observeCount(lectureId).first() == 0) makeFlashcards(lectureId)
+                }
             } finally {
                 setJob(lectureId, null)
+                AiWorkService.end()
             }
         }
     }
 
-    /** Lee con IA las fotos de la clase que todavía no se leyeron (antes de escribir los apuntes). */
+    /** Lee las fotos de la clase que todavía no se leyeron (antes de escribir los apuntes). */
     private suspend fun readPendingPhotos(lectureId: Long): List<Photo> {
         val photos = db.photos().list(lectureId)
-        if (!apiKeys.hasKey()) return photos
         return photos.map { p ->
             if (p.text.isNotBlank()) return@map p
             val text = runCatching { study.readPhoto(File(p.path)) }.getOrDefault("")
@@ -241,9 +349,7 @@ class AppContainer(private val app: Application) {
     ) {
         scope.launch {
             val id = db.photos().insert(Photo(lectureId = lectureId, positionMs = positionMs, path = path))
-            if (apiKeys.hasKey()) {
-                runCatching { study.readPhoto(File(path)) }.onSuccess { db.photos().setText(id, it) }
-            }
+            runCatching { study.readPhoto(File(path)) }.onSuccess { db.photos().setText(id, it) }
         }
     }
 
@@ -272,15 +378,28 @@ class AppContainer(private val app: Application) {
                     return@launch
                 }
                 db.lectures().setSlides(lectureId, file.absolutePath)
-                notify("PDF adjuntado. Vuelve a generar los apuntes para ordenarlos por diapositiva.")
+                notify("Leyendo las diapositivas…")
+                slidesText(file)
+                notify("PDF adjuntado. Vuelve a generar los apuntes para incluir las diapositivas.")
             } catch (e: Exception) {
                 notify("No se pudo abrir el PDF.")
             }
         }
     }
 
+    /** El texto de un PDF de diapositivas, leído una sola vez y guardado al lado. */
+    private suspend fun slidesText(pdf: File): String? {
+        if (!pdf.exists()) return null
+        val cache = File(pdf.path.removeSuffix(".pdf") + ".txt")
+        if (cache.exists()) return cache.readText()
+        return runCatching { study.readPdf(pdf) }.getOrNull()?.also { cache.writeText(it) }
+    }
+
     suspend fun detachSlides(lecture: Lecture) {
-        lecture.slidesPath?.let { File(it).delete() }
+        lecture.slidesPath?.let {
+            File(it).delete()
+            File(it.removeSuffix(".pdf") + ".txt").delete()
+        }
         db.lectures().setSlides(lecture.id, null)
     }
 
@@ -291,13 +410,15 @@ class AppContainer(private val app: Application) {
     ) {
         if (key in _busy.value) return
         _busy.update { it + key }
+        AiWorkService.begin(app, "Preparando material de estudio…")
         scope.launch {
             try {
                 block()
             } catch (e: Exception) {
-                notify(Claude.describe(e))
+                notify(Ai.describe(e))
             } finally {
                 _busy.update { it - key }
+                AiWorkService.end()
             }
         }
     }
@@ -309,7 +430,7 @@ class AppContainer(private val app: Application) {
 
     private suspend fun extractTasks(lectureId: Long) {
         val lecture = db.lectures().get(lectureId) ?: return
-        val drafts = runCatching { study.tasks(subjectName(lecture), lecture.notes) }.getOrNull() ?: return
+        val drafts = study.tasks(lecture.transcript)
         db.tasks().clearOpen(lectureId)
         db.tasks().insertAll(
             drafts.map { StudyTask(lectureId = lectureId, subjectId = lecture.subjectId, text = it.text, kind = it.kind, due = it.due, positionMs = it.positionMs) },
@@ -322,6 +443,7 @@ class AppContainer(private val app: Application) {
         runTask("cards-$lectureId") {
             val lecture = db.lectures().get(lectureId) ?: return@runTask
             val cards = study.flashcards(subjectName(lecture), studyText(lecture))
+            if (cards.isEmpty()) throw AiException("La IA no armó tarjetas. Vuelve a intentar.")
             db.flashcards().insertAll(cards.map { Flashcard(lectureId = lectureId, subjectId = lecture.subjectId, front = it.front, back = it.back) })
             notify("${cards.size} tarjetas nuevas para repasar.")
         }
@@ -329,7 +451,7 @@ class AppContainer(private val app: Application) {
     fun makeConceptMap(lectureId: Long) =
         runTask("map-$lectureId") {
             val lecture = db.lectures().get(lectureId) ?: return@runTask
-            db.lectures().setConceptMap(lectureId, study.conceptMap(subjectName(lecture), studyText(lecture)).toJson())
+            db.lectures().setConceptMap(lectureId, study.conceptMap(lecture.title, studyText(lecture)).toJson())
         }
 
     /** Arma una guía de examen con las clases elegidas. Devuelve el id de la guía para abrirla. */
@@ -339,10 +461,11 @@ class AppContainer(private val app: Application) {
     ): Long {
         val subject = db.subjects().get(subjectId)?.name ?: ""
         val id = db.guides().insert(StudyGuide(subjectId = subjectId, title = "Guía de examen · $subject"))
+        AiWorkService.begin(app, "Armando la guía de examen…")
         scope.launch {
-            val lectures = db.lectures().listByIds(lectureIds)
-            val sources = lectures.map { ChatSource(it.title, formatDate(it.createdAt), studyText(it)) }
             try {
+                val lectures = db.lectures().listByIds(lectureIds)
+                val sources = lectures.map { ChatSource(it.title, formatDate(it.createdAt), studyText(it), it.id, it.transcript) }
                 var last = 0L
                 val r =
                     study.examGuide(subject, sources) { text ->
@@ -354,44 +477,21 @@ class AppContainer(private val app: Application) {
                     }
                 db.guides().set(id, r.text, if (r.truncated) NotesStatus.INCOMPLETE else NotesStatus.DONE, null)
             } catch (e: Exception) {
-                db.guides().set(id, "", NotesStatus.ERROR, Claude.describe(e))
+                db.guides().set(id, "", NotesStatus.ERROR, Ai.describe(e))
+            } finally {
+                AiWorkService.end()
             }
         }
         return id
     }
 
-    /**
-     * Las clases que van de contexto al chat. Para no pasar de ~100 mil tokens (donde el modelo
-     * rápido sube de precio) se mandan los apuntes, y si son muchas clases, las que más hablan de
-     * lo que se pregunta.
-     */
-    suspend fun chatSources(
-        subjectId: Long,
-        question: String,
-    ): List<ChatSource> {
-        val lectures = db.lectures().listBySubject(subjectId).filter { it.notes.isNotBlank() || it.transcript.isNotBlank() }
-        val words = question.lowercase().split(Regex("""\W+""")).filter { it.length > 3 }.toSet()
-        val ranked =
-            lectures.sortedByDescending { l ->
-                val text = (l.notes + " " + l.transcript).lowercase()
-                words.sumOf { w -> Regex(Regex.escape(w)).findAll(text).count() }
-            }
-        val out = ArrayList<ChatSource>()
-        var chars = 0
-        for (l in ranked) {
-            // Apuntes primero (cortos y limpios); la transcripción sólo si la clase no tiene apuntes.
-            val body = if (l.notes.isNotBlank()) l.notes else l.transcript
-            if (chars + body.length > CHAT_BUDGET_CHARS) continue
-            chars += body.length
-            out += ChatSource(l.title, formatDate(l.createdAt), body, l.id)
-        }
-        return out.sortedBy { s -> lectures.indexOfFirst { it.title == s.title } }
-    }
+    /** Las clases de una materia para el chat: la IA sólo verá los pedazos que tienen que ver con la pregunta. */
+    suspend fun chatSources(subjectId: Long): List<ChatSource> =
+        db.lectures().listBySubject(subjectId)
+            .filter { it.notes.isNotBlank() || it.transcript.isNotBlank() }
+            .map { ChatSource(it.title, formatDate(it.createdAt), it.notes, it.id, it.transcript) }
 
     companion object {
         private const val MAX_PDF_BYTES = 20L * 1024 * 1024
-
-        /** ~300 mil caracteres ≈ 90 mil tokens: por debajo del umbral de precio del modelo rápido. */
-        private const val CHAT_BUDGET_CHARS = 300_000
     }
 }
