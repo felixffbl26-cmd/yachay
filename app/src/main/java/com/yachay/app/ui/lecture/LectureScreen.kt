@@ -370,10 +370,26 @@ private fun ColumnScope.TranscriptTab(
     } else {
         Hint("Toca una frase para escucharla.")
         SoftCard(contentPadding = 0.dp) {
-            lines.forEach { line ->
-                Row(modifier = Modifier.fillMaxWidth().clickable { player.seekTo(line.positionMs) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            // La frase que suena ahora se resalta, para seguir el audio con la vista.
+            val activeIndex = if (player.playing) lines.indexOfLast { it.positionMs <= player.positionMs } else -1
+            lines.forEachIndexed { index, line ->
+                val active = index == activeIndex
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(if (active) MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f) else Color.Transparent)
+                            .clickable(onClickLabel = "Escuchar desde ${formatClock(line.positionMs)}") { player.seekTo(line.positionMs) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
                     Text(formatClock(line.positionMs), fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.width(54.dp))
-                    Text(line.text, fontSize = 16.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        line.text,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }

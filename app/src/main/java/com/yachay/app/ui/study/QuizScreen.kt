@@ -1,7 +1,11 @@
 package com.yachay.app.ui.study
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -157,13 +161,16 @@ fun QuizScreen(
                                 answered && i == chosen -> Color(0xFFFF3B30)
                                 else -> null
                             }
+                        val fill by animateColorAsState(color?.copy(alpha = 0.18f) ?: iosPalette().groupFill, label = "opcion")
+                        val haptic = LocalHapticFeedback.current
                         Row(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(20.dp))
-                                    .background(color?.copy(alpha = 0.18f) ?: iosPalette().groupFill)
-                                    .clickable(enabled = !answered) {
+                                    .background(fill)
+                                    .clickable(enabled = !answered, role = Role.Button) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         chosen = i
                                         record(i == q.correct)
                                     }.padding(16.dp),

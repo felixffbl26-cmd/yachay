@@ -1,5 +1,10 @@
 package com.yachay.app.ui.subjects
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -180,10 +185,23 @@ private fun RecordingBanner(
 ) {
     SoftCard(tint = iosPalette().red, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(Color(0xFFFF453A), CircleShape))
+            val pulse = rememberInfiniteTransition(label = "rec")
+            val beat by pulse.animateFloat(
+                initialValue = 1f,
+                targetValue = 0.35f,
+                animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                label = "latido",
+            )
+            Box(Modifier.size(10.dp).background(Color(0xFFFF453A).copy(alpha = beat), CircleShape))
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Grabando · ${formatClock(elapsedMs)}", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Grabando · ${formatClock(elapsedMs)}",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(subject, fontSize = 13.sp, color = iosPalette().secondaryLabel)
             }
             IosChevron()

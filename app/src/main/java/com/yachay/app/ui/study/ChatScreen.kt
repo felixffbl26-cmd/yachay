@@ -1,7 +1,9 @@
 package com.yachay.app.ui.study
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -166,8 +168,9 @@ fun ChatScreen(
                 maxLines = 4,
                 modifier = Modifier.weight(1f),
             )
+            val sendColor by animateColorAsState(if (input.isBlank() || busy) iosPalette().fill else iosPalette().blue, label = "enviar")
             Box(
-                Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).background(if (input.isBlank() || busy) iosPalette().fill else iosPalette().blue).clickable(enabled = input.isNotBlank() && !busy) { send() },
+                Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).background(sendColor).clickable(enabled = input.isNotBlank() && !busy, role = Role.Button) { send() },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar", tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
