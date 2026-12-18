@@ -5,7 +5,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -229,10 +237,14 @@ private fun Recording(state: RecordingState) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            RecIndicator(paused = state.paused)
+            Spacer(Modifier.height(4.dp))
             Text(
                 formatClock(state.elapsedMs),
                 fontSize = 56.sp,
                 fontWeight = FontWeight.Bold,
+                // Cifras de ancho fijo: el reloj no "baila" al cambiar los dígitos.
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 color = if (state.paused) iosPalette().secondaryLabel else MaterialTheme.colorScheme.onBackground,
             )
             Text("${state.subjectName} · ${state.title}", fontSize = 14.sp, color = iosPalette().secondaryLabel, maxLines = 1)
@@ -269,6 +281,30 @@ private fun Recording(state: RecordingState) {
                 onClick = { RecordingController.stop() },
             )
         }
+    }
+}
+
+/** Punto rojo que late mientras se graba; fijo y gris en pausa. */
+@Composable
+private fun RecIndicator(paused: Boolean) {
+    val pulse = rememberInfiniteTransition(label = "rec")
+    val beat by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "latido",
+    )
+    val dot = if (paused) iosPalette().secondaryLabel else Color(0xFFFF453A)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(dot.copy(alpha = if (paused) 1f else beat), CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (paused) "EN PAUSA" else "GRABANDO",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp,
+            color = iosPalette().secondaryLabel,
+        )
     }
 }
 
@@ -384,6 +420,7 @@ private fun MarkerButton(
     onClick: () -> Unit,
 ) {
     var flash by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val alpha by animateFloatAsState(if (flash) 0.45f else 0.15f, label = "marca")
     LaunchedEffect(flash) {
         if (flash) {
@@ -397,8 +434,10 @@ private fun MarkerButton(
                 .heightIn(min = 52.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.secondary.copy(alpha = alpha))
-                .clickable {
+                .clickable(role = Role.Button, onClickLabel = "Marcar: ${kind.label}") {
                     flash = true
+                    // Se siente el toque sin mirar la pantalla.
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onClick()
                 }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
